@@ -846,6 +846,20 @@ void cpu386Tests(CpuModel model) {
                 "486 instructions must reject LOCK on register destinations and non-lockable operations");
         }
     }
+    {
+        // 指令断点：DR0=600h、DR7.L0、R/W=00，跳到 600h 前产生 #DB 故障，压栈的 IP 仍是 600h，DR6.B0 置位；
+        // Windows XP 会装入指向从不执行地址的指令断点（DR7=155h），必须接受而不是停机。
+        auto c = real(); c.ww(0, 4, 0x700); c.ww(0, 6, 0); c.mem[0x700] = 0xf4; c.mem[0x600] = 0xf4;
+        run(c, {0x66,0xb8,0,6,0,0, 0x0f,0x23,0xc0, 0x66,0xb8,1,0,0,0, 0x0f,0x23,0xf8, 0xe9,0xeb,0x00});
+        check(c.ip == 0x701 && c.rwS(SS, c.r[SP]) == 0x600 && (c.r32(AX) == 1),
+            "An instruction breakpoint must fault before the instruction executes");
+        c.r32(AX, 0); run(c, {0x0f,0x21,0xf0,0xf4});
+        check((c.r32(AX) & 0xf) == 1, "DR6 must report which instruction breakpoint hit");
+        auto data = real(); data.r32(AX, 0x30001); // L0、R/W=11（读写数据断点）。
+        bool rejected = false;
+        try { run(data, {0x0f,0x23,0xf8,0xf4}); } catch (const std::runtime_error&) { rejected = true; }
+        check(rejected, "Unimplemented data breakpoints must still report an explicit error");
+    }
     if (model >= CpuModel::Pentium) {
         // 奔腾：CPUID 报告 FPU/TSC/MSR/CX8；0F C7 /1=CMPXCHG8B；0F 31=RDTSC；0F 30/32=WRMSR/RDMSR；MOV CR4。
         auto faultOf = [&](Cpu& c, const std::vector<uint8_t>& code) {

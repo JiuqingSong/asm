@@ -1,4 +1,6 @@
 #include "cpu.h"
+#include <cstdio>
+#include <string>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -581,8 +583,16 @@ void Cpu::system386() {
         if (op == 0x21) r32(rm, debugRegisters[reg]);
         else {
             auto value = r32(rm);
-            if (reg == 7 && (value & 0xff))
-                throw std::runtime_error("386 armed hardware breakpoints are not implemented yet");
+            // 只实现指令断点（R/W=00）；启用了数据或 I/O 断点时明确报错，不假装生效。
+            bool dataBreakpoint = false;
+            for (unsigned i = 0; i < 4; ++i)
+                if (((value >> (i * 2)) & 3) && ((value >> (16 + i * 4)) & 3)) dataBreakpoint = true;
+            if (reg == 7 && dataBreakpoint) {
+                char detail[160];
+                std::snprintf(detail, sizeof detail, " (DR7=%08x DR0=%08x DR1=%08x DR2=%08x DR3=%08x at %04x:%08x)", value,
+                    debugRegisters[0], debugRegisters[1], debugRegisters[2], debugRegisters[3], unsigned(s[CS]), startIp);
+                throw std::runtime_error(std::string("386 data and I/O hardware breakpoints are not implemented yet") + detail);
+            }
             debugRegisters[reg] = reg == 6 ? (value & 0xe00f) | 0xffff0ff0
                 : reg == 7 ? (value & 0xffff23ffu) | 0x400 : value;
         }

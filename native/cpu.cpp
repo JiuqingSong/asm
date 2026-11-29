@@ -458,6 +458,9 @@ void Cpu::stepInstruction() {
     }
     inhibit = false;
     if (halted) return;
+    // 386+ 指令断点：在执行前比较 CS:EIP 的线性地址，命中时产生 #DB 故障（EIP 仍指向该指令）；
+    // EFLAGS.RF 置位时跳过一次，供调试程序 IRETD 返回后继续执行。
+    if ((debugRegisters[7] & 0xff) && supports386() && !(upperFlags & 0x10000u)) checkInstructionBreakpoint();
     bool trace = flags & TF;
     startIp = ip; overrideSeg = -1; rep = 0; lockPrefix = false;
     openFetchWindow();
@@ -500,6 +503,14 @@ void Cpu::stepInstruction() {
         return;
     }
     throw std::runtime_error("8088 prefix stream exceeds a complete code segment");
+}
+
+void Cpu::checkInstructionBreakpoint() {
+    const auto dr7 = debugRegisters[7], linear = segmentBase(CS) + ip;
+    unsigned hits = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        if (((dr7 >> (i * 2)) & 3) && !((dr7 >> (16 + i * 4)) & 3) && debugRegisters[i] == linear) hits |= 1u << i;
+    if (hits) { debugRegisters[6] = (debugRegisters[6] & ~0xfu) | hits; fault(1); }
 }
 
 void Cpu::execute(uint8_t op) {

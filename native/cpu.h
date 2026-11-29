@@ -175,6 +175,7 @@ private:
     // 读的是实时宿主内存而非副本，因此自修改代码的结果与慢路径相同。
     const uint8_t* fetchHost = nullptr; uint32_t fetchCount = 0;
     void openFetchWindow();
+    void checkInstructionBreakpoint();
 
     // 单条指令的译码暂存：ModR/M、有效地址、前缀、起始 IP 和默认操作数宽度。
     int mod = 0, reg = 0, rm = 0, eaSeg = DS, overrideSeg = -1;
