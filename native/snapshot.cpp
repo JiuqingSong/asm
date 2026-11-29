@@ -9,8 +9,8 @@
 
 namespace asm86 {
 namespace {
-constexpr uint64_t MaxSnapshotBytes = 1ULL << 30;
-constexpr uint32_t MaxCowSectors = 1u << 20;
+constexpr uint64_t MaxSnapshotBytes = 6ULL << 30;
+constexpr uint32_t MaxCowSectors = 1u << 23;
 // Version 2 replaced the SB 2.0 state with the SB16/OPL3 state; version 1 still loads when its sound card was off.
 // Version 3 adds the Pentium model with CR4, TSC and P5 performance MSRs; versions 1 and 2 load with them cleared.
 constexpr uint32_t Version = 3;
@@ -221,7 +221,7 @@ void Snapshot::disk(SnapshotArchive& a, std::unique_ptr<Disk>& drive, bool flopp
         if (kind == 1) {
             uint32_t count = a.reading ? 0 : uint32_t(drive->overlayIndex.size()); a.value(count);
             require(count <= MaxCowSectors && count <= drive->sectors && uint64_t(count) * 516 <= a.limit - a.position,
-                "invalid COW sector count (maximum 1,048,576 changed sectors / 512 MiB)");
+                "invalid COW sector count (maximum 8,388,608 changed sectors / 4 GiB)");
             std::array<uint8_t, 512> data{};
             if (a.reading) {
                 for (uint32_t i = 0; i < count; ++i) {
@@ -483,7 +483,7 @@ void Snapshot::save(Pc& pc, const std::filesystem::path& value) {
         require(!samePath(path, disk->path) && !samePath(path, disk->overlayPath()), "destination aliases attached disk or overlay");
         require(disk->readOnly || disk->hasOverlay() || !disk->memory.empty(),
             "writable disk needs COW; use --hard BASE --overlay WRITES.cow (direct images cannot be rolled back)");
-        require(disk->overlayIndex.size() <= MaxCowSectors, "COW exceeds snapshot limit of 1,048,576 changed sectors / 512 MiB");
+        require(disk->overlayIndex.size() <= MaxCowSectors, "COW exceeds snapshot limit of 8,388,608 changed sectors / 4 GiB");
     }
     if (pc.cdrom.medium()) require(!samePath(path, pc.cdrom.medium()->path), "destination aliases optical base");
     validate(pc);

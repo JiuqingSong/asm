@@ -75,9 +75,9 @@ needs write permission for COW resume. Resume forks are deleted when that VM
 closes or its disk is replaced; **save another snapshot to retain new work**.
 Cleanup failures are logged; a crash or failed deletion can leave a resume fork.
 The volatile El Torito emulated floppy is embedded including its writes.
-Version 1 allows up to 256 MiB RAM, 4 MiB Cirrus VRAM, 1,048,576 distinct changed
-COW sectors (512 MiB), 65,536 entries per device queue, 32,768 UTF-8 bytes per
-path/notice, virtual clocks through 2^52 PIT ticks, and a 1 GiB total snapshot.
+Version 1 allows up to 256 MiB RAM, 4 MiB Cirrus VRAM, 8,388,608 distinct changed
+COW sectors (4 GiB), 65,536 entries per device queue, 32,768 UTF-8 bytes per
+path/notice, virtual clocks through 2^52 PIT ticks, and a 6 GiB total snapshot.
 It rejects larger captures rather than omitting state. Base hard disks may still
 be up to 32 GiB and are hashed/read in bounded chunks, never copied into RAM.
 
@@ -1055,6 +1055,13 @@ SHA256 与优化前逐字节相同：
 于是不建立键盘设备，i8042prt 从不启动，文本安装程序停在欢迎页收不到按键（Windows 2000 不受影响）。
 现在键盘设备（不是 8042 本身）对 60h 命令的应答约 1 毫秒后逐字节到达输出缓冲区，
 读走最后一个字节时撤下尚未响应的 IRQ1，与真实硬件一致；8042 控制器命令（如 `20h`）的应答仍是立即的。
+
+**安装进度。** 文本安装（复制文件）、重启后的图形安装、设备安装都已在无界面脚本中跑通，
+停在“区域和语言选项”页。XP 安装写入硬盘的数据超过原来 512 MiB 的 COW 快照上限，
+所以上限提高到 4 GiB 变更扇区、整个快照 6 GiB。无界面脚本跑 XP 要用 `--stable-timing` 加
+`realtime N full`：确定性的 `run` 让虚拟时钟比 CPU 实际工作快得多，XP 新增的显示看门狗会把较慢的
+vga.sys 绘图当成卡死，在第一次进入图形安装时蓝屏 `STOP 0xEA`（THREAD_STUCK_IN_DEVICE_DRIVER）。
+界面里按实时计时运行，不受影响。
 
 ## 后续工作（暂缓）
 
