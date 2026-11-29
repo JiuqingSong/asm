@@ -12,7 +12,7 @@ public:
     static constexpr double PitHz = 1193182.0;
     static constexpr double Stable486Rate = 32000000.0;
     static double normalRate(CpuModel model) {
-        return model == CpuModel::I486 ? 8000000.0 : model == CpuModel::I386 ? 4000000.0
+        return model == CpuModel::Pentium ? 16000000.0 : model >= CpuModel::I486 ? 8000000.0 : model == CpuModel::I386 ? 4000000.0
             : model == CpuModel::I286 ? 2000000.0 : PitHz / 3.6;
     }
     void reset(const Pc& pc, HostClock::time_point now = HostClock::now()) {
@@ -25,7 +25,7 @@ public:
     void advance(Pc& pc, bool fullSpeed, HostClock::time_point now, bool stableTiming = false) {
         // 每小片先推进外设再执行 CPU；fraction 保存限速档不足一条指令的余量。
         if (pc.powerOffRequested) return;
-        if (stableTiming && pc.cpu.model == CpuModel::I486) {
+        if (stableTiming && pc.cpu.model >= CpuModel::I486) {
             advanceStable(pc, fullSpeed, now);
             return;
         }

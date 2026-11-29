@@ -752,12 +752,12 @@ void cpu386Tests(CpuModel model) {
         auto c = real();
         c.r32(AX, 0x240002);
         run(c, {0x66,0x50,0x66,0x9d,0x66,0x9c,0x66,0x5b,0xf4});
-        check(c.r32(BX) == (model == CpuModel::I486 ? 0x240002u : 2u),
+        check(c.r32(BX) == (model >= CpuModel::I486 ? 0x240002u : 2u),
             "PUSHFD/POPFD must distinguish 486 AC/ID flags from reserved 386 bits");
         c.setEflags(2); c.r[SP] = 0x8000;
         c.writeDword(0x8000, 0x700); c.writeDword(0x8004, 0); c.writeDword(0x8008, 0x240002); c.mem[0x700] = 0xf4;
         run(c, {0x66,0xcf});
-        check(c.eflags() == (model == CpuModel::I486 ? 0x240002u : 2u),
+        check(c.eflags() == (model >= CpuModel::I486 ? 0x240002u : 2u),
             "Real-mode IRETD must restore supported AC/ID flags without exposing them on a 386");
     }
     for (auto op : {0xb2, 0xb4, 0xb5}) {
@@ -789,7 +789,7 @@ void cpu386Tests(CpuModel model) {
         check(rejected && invalid.r[AX] == 0x5678 && invalid.s[SS] == 0,
             "LSS with a register source must fault without changing its destination or stack segment");
     }
-    if (model == CpuModel::I486) {
+    if (model >= CpuModel::I486) {
         // 0F C8=BSWAP；0F C0/C1=XADD；0F B0/B1=CMPXCHG；0F A2=CPUID。
         // 0F 01 /7=INVLPG、0F 08/09=INVD/WBINVD；缓存/页失效指令不能读取目标 MMIO。
         auto c = real(); c.r32(AX, 0x12345678);
@@ -822,7 +822,7 @@ void cpu386Tests(CpuModel model) {
         check(c.r32(AX) == 1 && c.r32(BX) == 0x756e6547 && c.r32(DX) == 0x49656e69 && c.r32(CX) == 0x6c65746e,
             "486 CPUID leaf zero must identify GenuineIntel and the supported leaf range");
         c.r32(AX, 1); run(c, {0x0f,0xa2,0xf4});
-        check(c.r32(AX) == 0x400 && c.r32(DX) == 1 && !c.r32(CX),
+        check(model >= CpuModel::Pentium || (c.r32(AX) == 0x400 && c.r32(DX) == 1 && !c.r32(CX)),
             "486DX CPUID must advertise the implemented x87 but no unavailable instruction-set extensions");
         c.r32(AX, 0xffffffff); run(c, {0x0f,0xa2,0xf4});
         check(!c.r32(AX) && !c.r32(BX) && !c.r32(CX) && !c.r32(DX), "Unsupported CPUID leaves must return no features");
@@ -845,7 +845,67 @@ void cpu386Tests(CpuModel model) {
             check(invalid.ip == 0x701 && invalid.rwS(SS, invalid.r[SP]) == 0x500,
                 "486 instructions must reject LOCK on register destinations and non-lockable operations");
         }
-    } else {
+    }
+    if (model >= CpuModel::Pentium) {
+        // 奔腾：CPUID 报告 FPU/TSC/MSR/CX8；0F C7 /1=CMPXCHG8B；0F 31=RDTSC；0F 30/32=WRMSR/RDMSR；MOV CR4。
+        auto faultOf = [&](Cpu& c, const std::vector<uint8_t>& code) {
+            c.onFault = [](CpuFault f, uint32_t) { throw f; };
+            int vector = -1; try { run(c, code); } catch (const CpuFault& fault) { vector = fault.vector; }
+            c.onFault = {}; return vector;
+        };
+        auto c = real(); c.r32(AX, 1);
+        run(c, {0x0f,0xa2,0xf4});
+        check(c.r32(AX) == 0x52c && c.r32(DX) == 0x131 && !c.r32(BX) && !c.r32(CX),
+            "Pentium CPUID must report family 5 with only FPU, TSC, MSR and CMPXCHG8B");
+        c.writeDword(0x2000, 0x11111111); c.writeDword(0x2004, 0x22222222);
+        c.r32(AX, 0x11111111); c.r32(DX, 0x22222222); c.r32(BX, 0x33333333); c.r32(CX, 0x44444444);
+        run(c, {0x0f,0xc7,0x0e,0,0x20,0xf4});
+        check(c.readDword(0x2000) == 0x33333333 && c.readDword(0x2004) == 0x44444444 && (c.flags & ZF)
+            && c.r32(AX) == 0x11111111 && c.r32(DX) == 0x22222222,
+            "Successful CMPXCHG8B must store ECX:EBX and set ZF");
+        unsigned writes = 0; c.onWrite = [&](uint32_t address) { if (address >= 0x2000 && address < 0x2008) ++writes; };
+        run(c, {0xf0,0x0f,0xc7,0x0e,0,0x20,0xf4});
+        check(c.r32(AX) == 0x33333333 && c.r32(DX) == 0x44444444 && !(c.flags & ZF)
+            && c.readDword(0x2000) == 0x33333333 && c.readDword(0x2004) == 0x44444444 && writes > 0,
+            "Failed LOCK CMPXCHG8B must load EDX:EAX, clear ZF and still write the destination back");
+        c.onWrite = {};
+        for (const auto& code : {std::vector<uint8_t>{0x0f,0xc7,0xc8}, {0x0f,0xc7,0x06,0,0x20}}) {
+            auto invalid = real(); check(faultOf(invalid, code) == 6, "CMPXCHG8B must reject register operands and other /reg values");
+        }
+        // TSC：没有绑定时钟时每次读取至少加 1；绑定后跟随时钟；WRMSR 10h 改写，奔腾只写低 32 位。
+        auto t = real();
+        run(t, {0x0f,0x31,0x66,0x89,0xc6,0x0f,0x31,0xf4});
+        check(t.r32(AX) > t.r32(SI) && !t.r32(DX), "RDTSC must increase monotonically");
+        uint64_t host = 1000; t.timeStampClock = [&] { return host; }; t.reset();
+        host = 1500; t.s[CS] = 0; t.ip = 0x500;
+        for (auto seg : {ES, CS, SS, DS, FS, GS}) t.loadSegment(seg, 0);
+        t.r[SP] = 0x8000;
+        run(t, {0x0f,0x31,0xf4});
+        check(t.r32(AX) == 500 && !t.r32(DX), "RDTSC must restart from zero at reset and follow the bound clock");
+        t.r32(CX, 0x10); t.r32(AX, 0x10000); t.r32(DX, 7);
+        run(t, {0x0f,0x30,0x0f,0x32,0xf4});
+        check(t.r32(AX) == 0x10001 && !t.r32(DX), "WRMSR TSC must load the low 32 bits and clear the high half");
+        host = 1600; run(t, {0x0f,0x31,0xf4});
+        check(t.r32(AX) == 0x10000 + 100, "TSC written by WRMSR must keep counting from the new value");
+        t.r32(CX, 0x11); t.r32(AX, 0xabcd); t.r32(DX, 0x12);
+        run(t, {0x0f,0x30,0x66,0x31,0xc0,0x66,0x31,0xd2,0x0f,0x32,0xf4});
+        check(t.r32(AX) == 0xabcd && t.r32(DX) == 0x12, "P5 performance MSRs must keep written values");
+        auto badMsr = real(); badMsr.r32(CX, 0x1b);
+        check(faultOf(badMsr, {0x0f,0x32}) == 13, "Unknown MSRs must raise #GP");
+        auto cr4 = real(); cr4.r32(AX, 0x4c);
+        run(cr4, {0x0f,0x22,0xe0,0x0f,0x20,0xe3,0xf4});
+        check(cr4.r32(BX) == 0x4c && cr4.cr4 == 0x4c, "MOV CR4 must accept TSD, DE and MCE");
+        cr4.r32(AX, 0x10);
+        check(faultOf(cr4, {0x0f,0x22,0xe0}) == 13 && cr4.cr4 == 0x4c, "MOV CR4 must reject unimplemented PSE/PGE/VME bits");
+        cr4.reset(); check(!cr4.cr4, "Reset must clear CR4");
+    } else if (model >= CpuModel::I486) {
+        for (const auto& code : {std::vector<uint8_t>{0x0f,0xc7,0x0e,0,0x20}, {0x0f,0x31}, {0x0f,0x30}, {0x0f,0x32}, {0x0f,0x22,0xe0}, {0x0f,0x20,0xe0}}) {
+            auto c = real(); c.ww(0, 24, 0x700); c.ww(0, 26, 0); c.mem[0x700] = 0xf4;
+            run(c, code);
+            check(c.ip == 0x701 && c.rwS(SS, c.r[SP]) == 0x500, "Pentium-only opcodes must remain #UD on a 486");
+        }
+    }
+    if (model < CpuModel::I486) {
         // 以下编码在 486 有意义，但 386 必须在原 IP 交出 #UD；不是未知指令后继续运行。
         for (const auto& code : {std::vector<uint8_t>{0x0f,0xc8}, {0x0f,0xc1,0xc0}, {0x0f,0xb1,0xc0},
             {0x0f,0xa2}, {0x0f,8}, {0x0f,9}, {0x0f,1,0x3e,0,0x20}}) {
@@ -943,7 +1003,7 @@ void cpu386Tests(CpuModel model) {
         check(c.halted && c.protectedMode(), "386 real-mode LGDT/MOV CR0/far jump must enter a 32-bit code segment");
         return c;
     };
-    if (model == CpuModel::I486) {
+    if (model >= CpuModel::I486) {
         auto c = protectedMachine({0xf4});
         c.msw |= 0x40000; c.setEflags(0x63002); c.cpl = 3;
         c.loadSegment(DS, 0); c.loadSegment(SS, 0);
@@ -1062,7 +1122,7 @@ void cpu386Tests(CpuModel model) {
         try { c.writeLinear(0x40000000, 0xa5); } catch (const CpuFault& f) { rejected = f.vector == 14 && f.code == 7 && c.cr2 == 0x40000000; }
         check(rejected && c.mem[0x100000] == 0x5a, "User writes to read-only pages must fault with CR2 and P/W/U error bits");
         c.cpl = 0; c.msw |= 0x10000;
-        if (model == CpuModel::I486) {
+        if (model >= CpuModel::I486) {
             rejected = false;
             try { c.writeLinear(0x40000000, 0xa5); } catch (const CpuFault& f) { rejected = f.vector == 14 && f.code == 3; }
             check(rejected && c.mem[0x100000] == 0x5a, "486 CR0.WP must protect read-only pages against supervisor writes");
@@ -1117,7 +1177,7 @@ void cpu386Tests(CpuModel model) {
     };
     for (bool invlpg : {true, false}) {
         // TLB：改页表后在 INVLPG（仅 486）或 MOV CR3 之前仍使用旧翻译；执行后立即生效。
-        if (invlpg && model != CpuModel::I486) continue;
+        if (invlpg && model < CpuModel::I486) continue;
         auto c = protectedMachine({0xf4}); paging(c); c.halted = false;
         c.mem[0x30000] = 0x11; c.mem[0x40000] = 0x22;
         check(c.readSegment(DS, 0x30000, 1) == 0x11, "TLB test identity mapping");
@@ -1927,6 +1987,26 @@ void keyboardProbeTests() {
                 "BIOS modifier handling must distinguish left/right Shift and suppress Caps Lock auto-repeat");
         }
     }
+}
+
+void keyboardReplyTests() {
+    // NTDETECT（Windows XP）写 F2 后先 STI 再关中断轮询 64h；键盘应答必须约 1 毫秒后逐字节出现，
+    // 关中断读走的字节要撤下 IRQ1，否则 BIOS INT 9 会抢走应答，XP 报告 UNKNOWN_KEYBOARD、键盘驱动不启动。
+    Pc p; p.setModel(CpuModel::Pentium); auto& c = p.cpu;
+    c.out(0x21, 0); // 主片全部开放。
+    c.out(0x60, 0xf2);
+    check(!(c.in(0x64) & 1) && c.irq() < 0, "Keyboard replies must not appear in the same instant as the command");
+    std::vector<uint8_t> reply;
+    for (unsigned n = 0; n < 3; ++n) {
+        auto start = p.clock;
+        while (!(c.in(0x64) & 1) && p.clock < start + 10000) p.advanceClock(p.clock + 50);
+        check((c.in(0x64) & 1) && p.clock >= start + 1000, "Each keyboard reply byte must arrive about a millisecond later");
+        reply.push_back(c.in(0x60)); // 关中断轮询读取：读走后 IRQ1 必须撤销。
+        check(c.irq() < 0, "Reading the last output byte must withdraw a pending IRQ1");
+    }
+    check(reply == std::vector<uint8_t>{0xfa, 0xab, 0x83}, "Identify must return ACK followed by the MF2 keyboard ID");
+    c.out(0x64, 0x20);
+    check((c.in(0x64) & 1) && c.in(0x60) == 0x45, "8042 controller command replies stay immediate");
 }
 
 void x87Tests() {
@@ -4099,7 +4179,7 @@ void mbrBootstrapTests(const std::filesystem::path& base) {
 }
 
 void unit() {
-    videoTests(); graphicsBiosTests(); serialTests(); keyboardProbeTests(); x87Tests();
+    videoTests(); graphicsBiosTests(); serialTests(); keyboardProbeTests(); keyboardReplyTests(); x87Tests();
     Cpu c; c.reset(); c.s[CS] = c.s[SS] = 0; c.ip = 0x100;
     c.mem[0x100] = 0x54; c.r[SP] = 0x200; c.step();
     check(c.r[SP] == 0x1fe && c.rw(0, 0x1fe) == 0x1fe, "8088 PUSH SP");
@@ -4164,7 +4244,7 @@ int main(int argc, char** argv) {
         if (argc == 2 && std::string(argv[1]) == "--benchmark-video") { videoBenchmarks(); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--test-cirrus") { cirrusTests(); return 0; }
         if (argc == 2 && std::string(argv[1]) == "--benchmark") { benchmarks(); return 0; }
-        if (argc == 2) return corpus(argv[1]); cirrusTests(); graphicsFrameTests(); physicalReadTests(); operandPagingTests(); preferenceTests(); timingTests(); cpu386Tests(CpuModel::I386); cpu386Tests(CpuModel::I486);
+        if (argc == 2) return corpus(argv[1]); cirrusTests(); graphicsFrameTests(); physicalReadTests(); operandPagingTests(); preferenceTests(); timingTests(); cpu386Tests(CpuModel::I386); cpu386Tests(CpuModel::I486); cpu386Tests(CpuModel::Pentium);
         protectedTests(); atTests(CpuModel::I286); atTests(CpuModel::I386); atTests(CpuModel::I486); soundTests(); snapshotTests(); unit(); return 0; }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

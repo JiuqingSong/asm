@@ -12,7 +12,8 @@ namespace {
 constexpr uint64_t MaxSnapshotBytes = 1ULL << 30;
 constexpr uint32_t MaxCowSectors = 1u << 20;
 // Version 2 replaced the SB 2.0 state with the SB16/OPL3 state; version 1 still loads when its sound card was off.
-constexpr uint32_t Version = 2;
+// Version 3 adds the Pentium model with CR4, TSC and P5 performance MSRs; versions 1 and 2 load with them cleared.
+constexpr uint32_t Version = 3;
 [[noreturn]] void bad(const char* message) { throw std::runtime_error(std::string("Snapshot: ") + message); }
 void require(bool value, const char* message) { if (!value) bad(message); }
 struct Handle {
@@ -264,7 +265,7 @@ void Snapshot::optical(SnapshotArchive& a, AtapiCdrom& cd) {
 
 void Snapshot::state(SnapshotArchive& a, Pc& p) {
     auto& c = p.cpu;
-    a.enumeration(c.model, 3);
+    a.enumeration(c.model, a.version >= 3 ? 4 : 3);
     a.blob(c.mem, 256u << 20);
     a.fields(c.a20, c.msw, c.cr2, c.cr3, c.cpl, c.gdtr.base, c.gdtr.limit, c.idtr.base, c.idtr.limit);
     for (auto* seg : {&c.ldtr, &c.tr}) a.fields(seg->selector, seg->base, seg->limit, seg->access);
@@ -277,6 +278,8 @@ void Snapshot::state(SnapshotArchive& a, Pc& p) {
         c.operand32, c.address32, c.lockPrefix, c.eaUsesSp, c.fpuIrqRaised, c.fpuIrqInhibited);
     auto& f = c.fpu;
     a.fields(f.registers, f.tags, f.control, f.status, f.cs, f.ds, f.opcode, f.top, f.ip, f.dp);
+    if (a.version >= 3) a.fields(c.cr4, c.tscOffset, c.tscLast, c.perfMsr);
+    else if (a.reading) { c.cr4 = 0; c.tscOffset = c.tscLast = 0; c.perfMsr.fill(0); }
     auto& v = p.vga;
     a.fields(v.mode, v.seq, v.gc, v.crtc, v.attr, v.dac, v.planes, v.latch);
     a.blob(v.vram, Vga::VramBytes);
@@ -362,6 +365,8 @@ void Snapshot::state(SnapshotArchive& a, Pc& p) {
     a.sequence(p.controller, 65536); a.value(p.nextRtc);
     int64_t epoch = int64_t(p.rtcEpoch); a.value(epoch); if (a.reading) p.rtcEpoch = std::time_t(epoch);
     a.sequence(p.keys, 65536);
+    if (a.version >= 3) { a.sequence(p.keyboardReplies, 65536); a.value(p.nextKeyboardReply); }
+    else if (a.reading) { p.keyboardReplies.clear(); p.nextKeyboardReply = std::numeric_limits<double>::infinity(); }
     a.fields(p.keyboardLatch, p.keyboardRead, p.reload, p.pitStart, p.latch, p.access, p.pitMode, p.writeHigh,
         p.readHigh, p.latched, p.port61, p.crtcIndex, p.nextTimer, p.apmConnected, p.apmEnabled, p.apmEngaged,
         p.apmVersion, p.pciAddress, p.pciFramebuffer, p.pciRegisters, p.pciRomAddress, p.pciCommand, p.pciLatency);
@@ -513,7 +518,7 @@ std::unique_ptr<Pc> Snapshot::load(const std::filesystem::path& value) {
         uint64_t n = 0; for (unsigned i = 0; i < width; ++i) n |= uint64_t(header[offset + i]) << (i * 8); return n;
     };
     auto version = uint32_t(get(8, 4));
-    require(version == 1 || version == Version, "unsupported format version");
+    require(version >= 1 && version <= Version, "unsupported format version");
     require(get(12, 4) == 0 && get(28, 4) == 0, "invalid reserved header");
     require(get(16, 8) == size - 32, "truncated snapshot or trailing bytes");
     uint32_t crc = 0xffffffffu; std::array<uint8_t, 65536> buffer{};

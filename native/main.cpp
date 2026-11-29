@@ -21,7 +21,7 @@
 // Win32 前端与无界面脚本共用 Pc；模拟执行、输入、绘图由同一消息线程协调。
 using namespace asm86;
 namespace {
-enum { LoadFloppy=101, EjectFloppy, LoadHard, NewHard, BootA, BootC, Reset, Original, Maximize, Quit, FullSpeed, Cpu8088, Cpu286, Cpu386, Cpu486, CtrlAltDel, LoadCdrom, EjectCdrom, NewHard126, NewHard504, StableTiming, LoadOverlay, DiscardOverlay, PauseResume, NewHard2048, NewHard8192, NewHard32768, BootCd, SaveSnapshot, LoadSnapshot, SoundCard };
+enum { LoadFloppy=101, EjectFloppy, LoadHard, NewHard, BootA, BootC, Reset, Original, Maximize, Quit, FullSpeed, Cpu8088, Cpu286, Cpu386, Cpu486, CpuPentium, CtrlAltDel, LoadCdrom, EjectCdrom, NewHard126, NewHard504, StableTiming, LoadOverlay, DiscardOverlay, PauseResume, NewHard2048, NewHard8192, NewHard32768, BootCd, SaveSnapshot, LoadSnapshot, SoundCard };
 std::unique_ptr<Pc> pc;
 AudioOutput audioOutput;
 MidiOutput midiOutput;
@@ -81,7 +81,8 @@ uint8_t selectedBootDrive(const std::wstring& value) {
 
 void title(HWND hwnd) {
     // 客体时间来自 PIT clock，实测 MIPS 来自宿主时间差；两者不是同一个计时指标。
-    std::wstring value = pc->cpu.model == CpuModel::I486 ? L"Asm86 native - 80486DX / AT (experimental)"
+    std::wstring value = pc->cpu.model == CpuModel::Pentium ? L"Asm86 native - Pentium / AT (experimental)"
+        : pc->cpu.model == CpuModel::I486 ? L"Asm86 native - 80486DX / AT (experimental)"
         : pc->cpu.model == CpuModel::I386 ? L"Asm86 native - 80386 / AT (experimental)"
         : pc->at() ? L"Asm86 native - 80286 / AT" : L"Asm86 native - 8088";
     auto a = pc->floppyDisk(), b = pc->floppyDisk(1);
@@ -96,12 +97,13 @@ void title(HWND hwnd) {
     if (pc->sound.enabled && pc->sound.unsupportedCommands)
         value += L" | Unsupported SB commands: " + std::to_wstring(pc->sound.unsupportedCommands);
     value += L" | RAM: " + std::to_wstring(pc->cpu.mem.size() >> 20) + L" MiB";
-    value += fullSpeed ? L" | Full speed" : pc->cpu.model == CpuModel::I486 && stableTiming ? L" | Normal speed (486 ~32 MIPS virtual)"
+    value += fullSpeed ? L" | Full speed" : pc->cpu.model >= CpuModel::I486 && stableTiming ? L" | Normal speed (~32 MIPS virtual)"
+        : pc->cpu.model == CpuModel::Pentium ? L" | Normal speed (Pentium ~16 MIPS)"
         : pc->cpu.model == CpuModel::I486 ? L" | Normal speed (486 ~8 MIPS)"
         : pc->cpu.model == CpuModel::I386 ? L" | Normal speed (386 ~4 MIPS)"
         : pc->at() ? L" | Normal speed (286 ~2 MIPS)" : L" | Normal speed (8088 ~0.33 MIPS)";
     if (mouseCaptured) value += L" | Mouse captured (Right Ctrl releases)";
-    if (stableTiming && pc->cpu.model == CpuModel::I486) value += L" | Stable CPU timing";
+    if (stableTiming && pc->cpu.model >= CpuModel::I486) value += L" | Stable CPU timing";
     if (!poweredOn) value += L" | powered off";
     else if (paused) value += L" | paused";
     else if (!running) value += L" | stopped";
@@ -117,10 +119,10 @@ void title(HWND hwnd) {
     if (EnableMenuItem(GetMenu(hwnd), DiscardOverlay, MF_BYCOMMAND |
         (!poweredOn && pc->hard && pc->hard->hasOverlay() ? MF_ENABLED : MF_GRAYED)) == -1)
         throw std::runtime_error("Cannot update overlay menu");
-    if (EnableMenuItem(GetMenu(hwnd), StableTiming, MF_BYCOMMAND | (pc->cpu.model == CpuModel::I486 ? MF_ENABLED : MF_GRAYED)) == -1)
+    if (EnableMenuItem(GetMenu(hwnd), StableTiming, MF_BYCOMMAND | (pc->cpu.model >= CpuModel::I486 ? MF_ENABLED : MF_GRAYED)) == -1)
         throw std::runtime_error("Cannot update CPU timing menu");
     if (!ModifyMenuW(GetMenu(hwnd), FullSpeed, MF_BYCOMMAND | MF_STRING | (fullSpeed ? MF_CHECKED : MF_UNCHECKED), FullSpeed,
-        stableTiming && pc->cpu.model == CpuModel::I486 ? L"Full speed (stable CPU timers)" : L"Full speed (real-time timers)"))
+        stableTiming && pc->cpu.model >= CpuModel::I486 ? L"Full speed (stable CPU timers)" : L"Full speed (real-time timers)"))
         throw std::runtime_error("Cannot update execution speed menu");
     SetWindowTextW(hwnd, value.c_str());
 }
@@ -320,7 +322,7 @@ void command(HWND hwnd, int id) {
                     pressedKeys.fill(false); mouseFractionX = mouseFractionY = 0;
                     configuredMemory = pc->cpu.supports386() ? unsigned(pc->cpu.mem.size() >> 20) : 0;
                     defaultVideo = false;
-                    if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, Cpu486, Cpu8088 + unsigned(pc->cpu.model), MF_BYCOMMAND))
+                    if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, CpuPentium, Cpu8088 + unsigned(pc->cpu.model), MF_BYCOMMAND))
                         throw std::runtime_error("Cannot update snapshot CPU menu");
                     original(hwnd);
                 }
@@ -407,13 +409,12 @@ void command(HWND hwnd, int id) {
             throw std::runtime_error("Cannot update sound card menu");
         if (preferences) preferences->sound(pc->sound.enabled);
         break;
-    case Cpu8088: case Cpu286: case Cpu386: case Cpu486:
+    case Cpu8088: case Cpu286: case Cpu386: case Cpu486: case CpuPentium:
         if (poweredOn || running) { MessageBoxW(hwnd, L"Power off the machine before changing the CPU (Machine > Power off).", L"CPU", MB_OK); break; }
-        pc->setModel(id == Cpu486 ? CpuModel::I486 : id == Cpu386 ? CpuModel::I386 : id == Cpu286 ? CpuModel::I286 : CpuModel::I8088,
-            id == Cpu386 || id == Cpu486 ? configuredMemory : 0);
+        pc->setModel(CpuModel(id - Cpu8088), id >= Cpu386 ? configuredMemory : 0); // 菜单 ID 与 CpuModel 顺序一致。
         if (defaultVideo) pc->setCirrus(pc->cpu.supports386());
         poweredOn = false;
-        if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, Cpu486, id, MF_BYCOMMAND))
+        if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, CpuPentium, id, MF_BYCOMMAND))
             throw std::runtime_error("Cannot update CPU menu");
         if (preferences) preferences->cpu(pc->cpu.model);
         break;
@@ -424,7 +425,7 @@ void command(HWND hwnd, int id) {
         if (preferences) preferences->fullSpeed(fullSpeed);
         break;
     case StableTiming:
-        if (pc->cpu.model != CpuModel::I486) break;
+        if (pc->cpu.model < CpuModel::I486) break;
         stableTiming = !stableTiming;
         executionTiming.reset(*pc);
         if (CheckMenuItem(GetMenu(hwnd), StableTiming, MF_BYCOMMAND | (stableTiming ? MF_CHECKED : MF_UNCHECKED)) == DWORD(-1))
@@ -966,9 +967,9 @@ int application(int argc, wchar_t** argv) {
             hardSpecified = true;
         }
         else if (option == L"--cpu") {
-            if (value != L"8088" && value != L"286" && value != L"386" && value != L"486")
-                throw std::runtime_error("--cpu must be 8088, 286, 386 or 486");
-            pc->setModel(value == L"486" ? CpuModel::I486 : value == L"386" ? CpuModel::I386 : value == L"286" ? CpuModel::I286 : CpuModel::I8088);
+            if (value != L"8088" && value != L"286" && value != L"386" && value != L"486" && value != L"pentium")
+                throw std::runtime_error("--cpu must be 8088, 286, 386, 486 or pentium");
+            pc->setModel(value == L"pentium" ? CpuModel::Pentium : value == L"486" ? CpuModel::I486 : value == L"386" ? CpuModel::I386 : value == L"286" ? CpuModel::I286 : CpuModel::I8088);
             cpuSpecified = true;
         }
         else if (option == L"--video") {
@@ -1128,6 +1129,7 @@ int application(int argc, wchar_t** argv) {
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::I286 ? MF_CHECKED : MF_UNCHECKED), Cpu286, L"CPU: 80286 / AT");
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::I386 ? MF_CHECKED : MF_UNCHECKED), Cpu386, L"CPU: 80386 / AT (experimental)");
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::I486 ? MF_CHECKED : MF_UNCHECKED), Cpu486, L"CPU: 80486DX / AT (experimental)");
+    AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::Pentium ? MF_CHECKED : MF_UNCHECKED), CpuPentium, L"CPU: Pentium / AT (experimental, for Windows XP)");
     AppendMenuW(view, MF_STRING, Original, L"Original size");
     AppendMenuW(view, MF_STRING, Maximize, L"Maximize");
     AppendMenuW(menu, MF_POPUP, UINT_PTR(disks), L"Disks");

@@ -56,6 +56,7 @@ public:
         if (value == 286) return CpuModel::I286;
         if (value == 386) return CpuModel::I386;
         if (value == 486) return CpuModel::I486;
+        if (value == 586) return CpuModel::Pentium;
         throw std::runtime_error("Invalid CPU in native preferences");
     }
     void cpu(CpuModel value) {
@@ -64,6 +65,7 @@ public:
         case CpuModel::I286: number(L"Cpu", 286); return;
         case CpuModel::I386: number(L"Cpu", 386); return;
         case CpuModel::I486: number(L"Cpu", 486); return;
+        case CpuModel::Pentium: number(L"Cpu", 586); return;
         }
         throw std::runtime_error("Invalid CPU in native preferences");
     }

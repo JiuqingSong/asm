@@ -13,7 +13,7 @@ uint32_t Cpu::eflags() const { return flags | upperFlags; }
 
 void Cpu::setEflags(uint32_t value) {
     setFlags(uint16_t(value));
-    upperFlags = value & (model == CpuModel::I486 ? 0x270000u : supports386() ? 0x30000u : 0);
+    upperFlags = value & (model >= CpuModel::I486 ? 0x270000u : supports386() ? 0x30000u : 0);
 }
 
 uint32_t Cpu::fetch32() { return fetchWide(4); }
@@ -45,7 +45,7 @@ uint32_t Cpu::translatePage(uint32_t address, bool write, std::conditional_t<Ope
         const unsigned bits = entry.bits;
         bool allowed = !user || ((bits & 4) && (!write || (bits & 2)));
         if (write && allowed) allowed = (bits & 0x40) &&
-            (user || model != CpuModel::I486 || !(msw & 0x10000) || (bits & 2));
+            (user || model < CpuModel::I486 || !(msw & 0x10000) || (bits & 2));
         if (allowed) {
             if constexpr (Operand) *access = true;
             return entry.frame | (address & 4095);
@@ -67,7 +67,7 @@ uint32_t Cpu::translatePage(uint32_t address, bool write, std::conditional_t<Ope
     auto pte = readDword(table);
     if (!(pte & 1)) missing(false);
     if (user && (!(pde & pte & 4) || (write && !(pde & pte & 2)))) missing(true);
-    if (write && !user && model == CpuModel::I486 && (msw & 0x10000) && !(pde & pte & 2)) missing(true);
+    if (write && !user && model >= CpuModel::I486 && (msw & 0x10000) && !(pde & pte & 2)) missing(true);
     if constexpr (Operand) *access = ordinary;
     if (!(pde & 0x20)) writeDword(directory, pde | 0x20);
     auto updated = pte | 0x20 | (write ? 0x40 : 0);
@@ -151,7 +151,7 @@ void Cpu::writeLinear(uint32_t address, uint8_t value, bool supervisor) {
 }
 
 void Cpu::checkAlignment(uint32_t address, unsigned size) const {
-    if (model == CpuModel::I486 && protectedMode() && cpl == 3 && (msw & 0x40000)
+    if (model >= CpuModel::I486 && protectedMode() && cpl == 3 && (msw & 0x40000)
         && (upperFlags & 0x40000) && (address & (size - 1))) fault(17, 0);
 }
 
@@ -280,7 +280,7 @@ void Cpu::farReturn386(uint16_t adjustment, bool interruptReturn) {
         stackPointer(sp + consumed + adjustment); loadSegment(CS, selector); ip = offset;
         if (interruptReturn) {
             if (vm) popFlags(uint16_t(value), cpl); else setFlags(uint16_t(value));
-            if (size == 4) upperFlags = (upperFlags & 0x20000) | (value & (model == CpuModel::I486 ? 0x250000u : 0x10000u));
+            if (size == 4) upperFlags = (upperFlags & 0x20000) | (value & (model >= CpuModel::I486 ? 0x250000u : 0x10000u));
         }
         return;
     }
@@ -316,7 +316,7 @@ void Cpu::farReturn386(uint16_t adjustment, bool interruptReturn) {
     ip = offset;
     if (interruptReturn) {
         popFlags(uint16_t(value), oldLevel);
-        auto mask = model == CpuModel::I486 ? 0x250000u : 0x10000u;
+        auto mask = model >= CpuModel::I486 ? 0x250000u : 0x10000u;
         if (size == 4) upperFlags = (upperFlags & ~mask) | (value & mask);
     }
 }
@@ -491,29 +491,74 @@ void Cpu::system386() {
     auto op = fetch8(); int size = operand32 ? 4 : 2;
     if (op == 8 || op == 9) {
         // 0F 08 INVD / 0F 09 WBINVD：本模拟器无数据缓存，仅验证 486 和 ring 0 权限。
-        if (model != CpuModel::I486 || lockPrefix) fault(6);
+        if (model < CpuModel::I486 || lockPrefix) fault(6);
         requireRing0(); return;
     }
     if (op == 0xa2) {
-        // 0F A2 CPUID：报告本模拟器声明的 486/FPU 能力，不能透传宿主特性。
-        if (model != CpuModel::I486 || lockPrefix) fault(6);
+        // 0F A2 CPUID：报告本模拟器声明的能力，不能透传宿主特性。
+        // 486DX：family 4、只有 FPU。奔腾（P54C，family 5 model 2）：FPU、TSC、MSR、CX8；
+        // 不报告 VME/DE/PSE/MCE，客体就不会打开这些未实现的 CR4 功能。
+        if (model < CpuModel::I486 || lockPrefix) fault(6);
         auto leaf = r32(AX);
-        r32(AX, leaf == 0 ? 1 : leaf == 1 ? 0x400 : 0);
+        r32(AX, leaf == 0 ? 1 : leaf == 1 ? (pentium() ? 0x52c : 0x400) : 0);
         r32(BX, leaf == 0 ? 0x756e6547 : 0);
-        r32(DX, leaf == 0 ? 0x49656e69 : leaf == 1 ? 1 : 0);
+        r32(DX, leaf == 0 ? 0x49656e69 : leaf == 1 ? (pentium() ? 0x131 : 1) : 0);
         r32(CX, leaf == 0 ? 0x6c65746e : 0);
+        return;
+    }
+    if (op == 0x31) {
+        // 0F 31 RDTSC（奔腾）：CR4.TSD 置位时只有 ring 0 可读。
+        if (!pentium() || lockPrefix) fault(6);
+        if ((cr4 & 4) && protectedMode() && (cpl || virtual8086())) fault(13, 0);
+        auto value = readTsc(); r32(AX, uint32_t(value)); r32(DX, uint32_t(value >> 32));
+        return;
+    }
+    if (op == 0x30 || op == 0x32) {
+        // 0F 30 WRMSR / 0F 32 RDMSR（奔腾）：只实现 P5 的机器检查、TSC 和性能计数 MSR，其余 #GP(0)。
+        if (!pentium() || lockPrefix) fault(6);
+        if (protectedMode() && (cpl || virtual8086())) fault(13, 0);
+        auto index = r32(CX);
+        if (index != 0 && index != 1 && (index < 0x10 || index > 0x13)) fault(13, 0);
+        if (op == 0x32) {
+            uint64_t value = index == 0x10 ? readTsc() : index >= 0x11 ? perfMsr[index - 0x11] : 0;
+            r32(AX, uint32_t(value)); r32(DX, uint32_t(value >> 32));
+        } else {
+            auto value = (uint64_t(r32(DX)) << 32) | r32(AX);
+            if (index == 0x10) {
+                // 写 TSC：奔腾只写入低 32 位，高 32 位清零。
+                value &= 0xffffffffu;
+                // 用未经单调修正的原始值算偏移，否则单调 +1 会累积进偏移。
+                tscOffset = value - (timeStampClock ? timeStampClock() : 0); tscLast = value;
+            } else if (index >= 0x11) perfMsr[index - 0x11] = value;
+        }
+        return;
+    }
+    if (op == 0xc7) {
+        // 0F C7 /1 CMPXCHG8B m64（奔腾）：EDX:EAX 与 m64 比较，相等写入 ECX:EBX，否则读回 EDX:EAX。
+        // 先把原值写回两个双字，确认整个 8 字节可写，避免跨页时只写了一半后缺页重执行。
+        if (!pentium()) fault(6);
+        modrm(); if (mod == 3 || reg != 1) fault(6);
+        auto high = offsetPlus(eaOff, 4);
+        auto low = readSegment(eaSeg, eaOff, 4), upper = readSegment(eaSeg, high, 4);
+        writeSegment(eaSeg, high, upper, 4); writeSegment(eaSeg, eaOff, low, 4);
+        if (low == r32(AX) && upper == r32(DX)) {
+            writeSegment(eaSeg, eaOff, r32(BX), 4); writeSegment(eaSeg, high, r32(CX), 4);
+            flags |= ZF;
+        } else {
+            r32(AX, low); r32(DX, upper); flags &= ~ZF;
+        }
         return;
     }
     if (op >= 0xc8 && op <= 0xcf) {
         // 0F C8..CF BSWAP r32：反转四字节顺序。
-        if (model != CpuModel::I486 || lockPrefix) fault(6);
+        if (model < CpuModel::I486 || lockPrefix) fault(6);
         auto value = r32(op & 7);
         r32(op & 7, (value << 24) | ((value & 0xff00) << 8) | ((value >> 8) & 0xff00) | (value >> 24));
         return;
     }
     if (op == 0xb0 || op == 0xb1 || op == 0xc0 || op == 0xc1) {
         // 0F B0/B1 CMPXCHG r/m,r；0F C0/C1 XADD r/m,r。内存形式允许 LOCK。
-        if (model != CpuModel::I486) fault(6);
+        if (model < CpuModel::I486) fault(6);
         modrm(); int width = op & 1 ? size : 1;
         if (lockPrefix && mod == 3) fault(6);
         auto destination = getRM(width), source = getReg(width, reg);
@@ -545,12 +590,17 @@ void Cpu::system386() {
     }
     if (op == 0x20 || op == 0x22) {
         // 0F 20 MOV r32,CRn / 0F 22 MOV CRn,r32：CR0 模式、CR2 故障地址、CR3 页目录。
-        requireRing0(); modrm(); if (mod != 3 || (reg != 0 && reg != 2 && reg != 3)) fault(6);
-        if (op == 0x20) r32(rm, reg == 0 ? msw : reg == 2 ? cr2 : cr3);
+        // 奔腾另有 CR4。
+        requireRing0(); modrm(); if (mod != 3 || (reg != 0 && reg != 2 && reg != 3 && !(reg == 4 && pentium()))) fault(6);
+        if (op == 0x20) r32(rm, reg == 0 ? msw : reg == 2 ? cr2 : reg == 4 ? cr4 : cr3);
         else {
             auto value = r32(rm);
-            if (reg == 2) cr2 = value;
-            else if (reg == 3) { cr3 = value & (model == CpuModel::I486 ? 0xfffff018u : 0xfffff000u); flushTlb(); }
+            if (reg == 4) {
+                // 只接受 TSD(2)、DE(3)、MCE(6)；VME/PVI/PSE/PAE/PGE 等未实现，写入时 #GP(0)。
+                if (value & ~0x4cu) fault(13, 0);
+                cr4 = value;
+            } else if (reg == 2) cr2 = value;
+            else if (reg == 3) { cr3 = value & (model >= CpuModel::I486 ? 0xfffff018u : 0xfffff000u); flushTlb(); }
             else {
                 setControl0(value);
             }
@@ -562,7 +612,7 @@ void Cpu::system386() {
     if (op == 1) {
         // 0F 01 /0 SGDT、/1 SIDT、/2 LGDT、/3 LIDT、/4 SMSW、/6 LMSW、/7 INVLPG（486）。
         modrm();
-        if (reg == 7 && model == CpuModel::I486 && mod != 3) {
+        if (reg == 7 && model >= CpuModel::I486 && mod != 3) {
             if (lockPrefix) fault(6);
             requireRing0(); flushTlb(); return;
         }
@@ -684,7 +734,7 @@ bool Cpu::exec386(uint8_t op) {
         if (op == 0x9c) pushValue(eflags() & ~0x30000u, size);
         else {
             auto value = popValue(size); popFlags(uint16_t(value), cpl);
-            if (size == 4 && model == CpuModel::I486) upperFlags = (upperFlags & ~0x240000u) | (value & 0x240000);
+            if (size == 4 && model >= CpuModel::I486) upperFlags = (upperFlags & ~0x240000u) | (value & 0x240000);
         }
         return true;
     }
@@ -854,13 +904,13 @@ bool Cpu::exec386(uint8_t op) {
 void Cpu::setControl0(uint32_t value) {
     // 禁止 PG=1、PE=0 以及 486 的非法缓存位组合；切模式保留必要的隐藏段缓存。
     if ((value & 0x80000001u) == 0x80000000u) fault(13, 0);
-    if (model == CpuModel::I486 && (value & 0x60000000u) == 0x20000000u) fault(13, 0);
+    if (model >= CpuModel::I486 && (value & 0x60000000u) == 0x20000000u) fault(13, 0);
     if (!(msw & 1) && (value & 1)) {
         for (unsigned i = 0; i < segments.size(); ++i)
             if (!(hiddenSegments & (1 << i))) segments[i].base = uint32_t(s[i]) << 4;
         hiddenSegments = 0; cpl = 0;
     } else if ((msw & 1) && !(value & 1)) { hiddenSegments = 63; cpl = 0; }
-    msw = (value & (model == CpuModel::I486 ? 0xe005002fu : 0x8000000fu)) | 0x10;
+    msw = (value & (model >= CpuModel::I486 ? 0xe005002fu : 0x8000000fu)) | 0x10;
     flushTlb();
 }
 }

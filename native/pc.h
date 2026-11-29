@@ -108,6 +108,13 @@ private:
     uint8_t cmosIndex = 0, kbdCommand = 0x45, kbdOutput = 1, kbdWrite = 0, fastA20 = 0;
     bool pendingReset = false;
     std::deque<uint8_t> controller;
+    // 键盘设备（不是 8042 本身）对端口 60h 命令的应答约 1 毫秒后才逐字节到达输出缓冲区；
+    // NTDETECT 写 F2 后会先 STI 再关中断轮询，若应答立即出现，会被 BIOS INT 9 抢先读走。
+    std::deque<uint8_t> keyboardReplies;
+    double nextKeyboardReply = std::numeric_limits<double>::infinity();
+    static constexpr double KeyboardReplyTicks = 1193; // 约 1 毫秒（PIT tick）。
+    void queueKeyboardReply(uint8_t value);
+    void deliverKeyboardReply();
     double nextRtc = std::numeric_limits<double>::infinity();
     std::time_t rtcEpoch = 0;
     std::deque<uint16_t> keys;

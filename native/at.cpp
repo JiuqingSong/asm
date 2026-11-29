@@ -13,7 +13,8 @@ void Pc::resetAt() {
     if (at()) { dma.output(0xd6, 0xc0); dma.output(0xd4, 0); }
     fdc.reset();
     sound.reset();
-    controller.clear(); kbdCommand = 0x45; kbdOutput = 1; kbdWrite = fastA20 = cmosIndex = 0;
+    controller.clear(); keyboardReplies.clear(); nextKeyboardReply = std::numeric_limits<double>::infinity();
+    kbdCommand = 0x45; kbdOutput = 1; kbdWrite = fastA20 = cmosIndex = 0;
     keyboardLatch = 0; keyboardRead = false;
     pendingReset = false; cpu.a20 = false;
     cmos.fill(0); cmos[0x0a] = 0x26; cmos[0x0b] = 2; cmos[0x0d] = 128;
@@ -31,6 +32,19 @@ void Pc::resetAt() {
 
 void Pc::keyboardIrq() {
     if ((!at() || ((kbdCommand & 0x11) == 1)) && (!controller.empty() || !keys.empty())) pic[0].raise(1);
+}
+
+void Pc::queueKeyboardReply(uint8_t value) {
+    keyboardReplies.push_back(value);
+    if (!std::isfinite(nextKeyboardReply)) nextKeyboardReply = clock + KeyboardReplyTicks;
+}
+
+void Pc::deliverKeyboardReply() {
+    // 8042 只有一个输出字节；缓冲区被占用时稍后重试，每个应答字节之间同样间隔约 1 毫秒。
+    if (!keyboardReplies.empty() && controller.empty() && keys.empty()) {
+        controller.push_back(keyboardReplies.front()); keyboardReplies.pop_front(); keyboardIrq();
+    }
+    nextKeyboardReply = keyboardReplies.empty() ? std::numeric_limits<double>::infinity() : clock + KeyboardReplyTicks;
 }
 
 void Pc::keyboardCommand(uint8_t value) {
@@ -65,15 +79,15 @@ void Pc::keyboardData(uint8_t value) {
         if (!(value & 1)) pendingReset = true;
         kbdWrite = 0;
     } else if (kbdWrite == 0x60) { kbdCommand = value; kbdWrite = 0; }
-    else if (kbdWrite) { kbdWrite = 0; controller.push_back(0xfa); }
+    else if (kbdWrite) { kbdWrite = 0; queueKeyboardReply(0xfa); }
     else {
         switch (value) {
-        case 0xed: case 0xf0: case 0xf3: kbdWrite = value; controller.push_back(0xfa); break;
-        case 0xf2: controller.push_back(0xfa); controller.push_back(0xab); controller.push_back(0x83); break;
-        case 0xff: controller.push_back(0xfa); controller.push_back(0xaa); break;
-        case 0xf4: case 0xf5: case 0xf6: controller.push_back(0xfa); break;
-        case 0xee: controller.push_back(0xee); break;
-        default: controller.push_back(0xfe); break;
+        case 0xed: case 0xf0: case 0xf3: kbdWrite = value; queueKeyboardReply(0xfa); break;
+        case 0xf2: queueKeyboardReply(0xfa); queueKeyboardReply(0xab); queueKeyboardReply(0x83); break;
+        case 0xff: queueKeyboardReply(0xfa); queueKeyboardReply(0xaa); break;
+        case 0xf4: case 0xf5: case 0xf6: queueKeyboardReply(0xfa); break;
+        case 0xee: queueKeyboardReply(0xee); break;
+        default: queueKeyboardReply(0xfe); break;
         }
     }
     keyboardIrq();

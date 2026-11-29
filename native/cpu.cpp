@@ -86,12 +86,21 @@ uint32_t Cpu::getReg(int size, int i) const { return size == 1 ? reg8(i) : size 
 
 void Cpu::setReg(int size, int i, uint32_t v) { if (size == 1) reg8(i, uint8_t(v)); else if (size == 4) r32(i, v); else r[i] = uint16_t(v); }
 
+uint64_t Cpu::readTsc() {
+    // 虚拟时钟换算值在一个执行片内不变；单调递增保证忙等 RDTSC 的循环能看到时间前进。
+    auto value = (timeStampClock ? timeStampClock() : 0) + tscOffset;
+    if (value <= tscLast) value = tscLast + 1;
+    return tscLast = value;
+}
+
 void Cpu::reset() {
     // 复位寄存器值和 CS 的隐藏基址随代际不同；不能只把所有状态清零。
     r.fill(0); s.fill(0); s[CS] = 0xffff; ip = 0;
     msw = supports386() ? 0x10 : 0xfff0; cr2 = cr3 = upperFlags = 0;
     upperR.fill(0); cpl = 0; hiddenSegments = 0;
-    if (model == CpuModel::I486) { msw = 0x60000010; r[DX] = 0x400; }
+    if (model >= CpuModel::I486) { msw = 0x60000010; r[DX] = pentium() ? 0x52c : 0x400; }
+    cr4 = 0; perfMsr.fill(0);
+    tscLast = 0; tscOffset = timeStampClock ? 0 - timeStampClock() : 0; // 复位后 TSC 从 0 开始。
     flushTlb();
     fpuIrqInhibited = false;
     fpu.init();

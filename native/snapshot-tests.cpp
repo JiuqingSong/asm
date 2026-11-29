@@ -63,7 +63,7 @@ void snapshotTests() {
     auto fdAgain = files.add(prefix.wstring() + L".fd-again.asnp");
     Disk::create(base, 1);
     { std::ofstream file(iso, std::ios::binary); std::array<char, 4096> data{}; file.write(data.data(), data.size()); check(bool(file), "ISO fixture write"); }
-    Pc p; p.setModel(CpuModel::I486, 16); p.setCirrus(true);
+    Pc p; p.setModel(CpuModel::Pentium, 16); p.setCirrus(true);
     p.hard = std::make_unique<Disk>(base, false, false, cow);
     p.cdrom.insert(iso);
     auto& c = p.cpu;
@@ -93,6 +93,7 @@ void snapshotTests() {
     c.ldtr = {0x28, 0x7000, 0xffff, 0x82}; c.tr = {0x30, 0x8000, 103, 0x8b};
     c.fpu.registers[5] = {0x923456789abcdef0ULL, 0x4002}; c.fpu.tags[5] = 0;
     c.fpu.top = 5; c.fpu.cs = 8; c.fpu.ip = 0xabc; c.fpu.dp = 0x1234;
+    c.cr4 = 0x4c; c.tscOffset = 0x123456789ULL; c.tscLast = 0x55; c.perfMsr = {1, 2, 3};
     std::array<uint8_t, 512> sector{}; sector.fill(0x31);
     check(p.hard->write(7, sector.data()), "Seed snapshot COW");
     check(p.hard->write(9, sector.data()) && p.hard->write(8, sector.data()) &&
@@ -126,6 +127,8 @@ void snapshotTests() {
     auto resumed = Snapshot::load(first);
     auto fork = resumed->hard->overlayPath();
     check(fork != cow && std::filesystem::exists(fork), "Restore must own a distinct COW fork");
+    check(resumed->cpu.model == CpuModel::Pentium && resumed->cpu.cr4 == 0x4c && resumed->cpu.tscOffset == 0x123456789ULL
+        && resumed->cpu.perfMsr[2] == 3, "Pentium CR4, TSC and MSR state must survive a snapshot");
     Snapshot::save(*resumed, second);
     check(equalFiles(first, second), "All typed CPU/device/partial-command state must roundtrip exactly");
     auto finish = [&](Pc& vm) {
@@ -180,7 +183,7 @@ void snapshotTests() {
     std::filesystem::copy_file(first, broken);
     patch(broken, 100, 0xa5); rejected(broken, "CRC corruption must be rejected");
     std::filesystem::copy_file(first, broken, std::filesystem::copy_options::overwrite_existing);
-    patch(broken, 8, 3); rejected(broken, "Future snapshot version must be rejected");
+    patch(broken, 8, 4); rejected(broken, "Future snapshot version must be rejected");
     std::filesystem::copy_file(first, broken, std::filesystem::copy_options::overwrite_existing);
     for (unsigned i = 36; i < 40; ++i) patch(broken, i, 255);
     checksum(broken); rejected(broken, "CRC-valid oversized allocation request must be rejected before allocation");

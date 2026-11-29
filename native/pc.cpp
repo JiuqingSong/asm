@@ -794,6 +794,8 @@ Pc::Pc() {
         else for (unsigned i = 0; i < size; ++i) cpu.out(uint16_t(port + i), uint8_t(value >> (i * 8)));
     };
     cpu.irq = [this]() { return acknowledge(); };
+    // 奔腾 TSC 按标称 133 MHz 跟随虚拟 PIT 时钟（不是宿主时间），与 PIT/RTC 校准结果一致。
+    cpu.timeStampClock = [this]() { return uint64_t(clock * (133000000.0 / 1193182.0)); };
     cpu.irqRequest = {&pic[0].pending, &pic[0].mask, &pic[1].pending, &pic[1].mask};
     cpu.trap = [this](uint8_t n) { return bios(n); };
     cpu.mmioStart = 0xa0000; cpu.mmioEnd = 0xc0000;
@@ -1216,6 +1218,7 @@ void Pc::advanceClock(double target) {
         pic[0].raise(0);
     }
     if (clock >= nextRtc) rtcAdvance();
+    if (clock >= nextKeyboardReply) deliverKeyboardReply();
     if (at() && clock >= ide.nextEvent) ide.advance(clock);
     if (at() && clock >= cdrom.nextEvent) cdrom.advance(clock);
     if (clock >= fdc.nextEvent) fdc.advance(clock);
@@ -1268,10 +1271,12 @@ uint8_t Pc::input(uint16_t p) {
         return result;
     }
     if (p == 0x60) {
-        if (at() && !controller.empty()) { auto value = controller.front(); controller.pop_front(); keyboardIrq(); return value; }
+        // 读走最后一个字节时 8042 撤下 IRQ1：关中断轮询读到的字节不能在 STI 后再触发一次 INT 9。
+        auto withdraw = [this] { if (at() && controller.empty() && keys.empty()) pic[0].pending &= uint8_t(~2); };
+        if (at() && !controller.empty()) { auto value = controller.front(); controller.pop_front(); withdraw(); keyboardIrq(); return value; }
         if (keys.empty() || (keyboardRead && (pic[0].service & 2))) return uint8_t(keyboardLatch >> 8);
         keyboardLatch = keys.front(); keys.pop_front(); keyboardRead = true;
-        keyboardIrq();
+        withdraw(); keyboardIrq();
         return uint8_t(keyboardLatch >> 8);
     }
     if (p == 0x61) return uint8_t((port61 & 0xcf) | ((uint64_t(clock / 18) & 1) << 4) | 0x20);

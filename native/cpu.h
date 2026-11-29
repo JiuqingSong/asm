@@ -12,7 +12,7 @@ namespace asm86 {
 enum { AX, CX, DX, BX, SP, BP, SI, DI };
 enum { ES, CS, SS, DS, FS, GS };
 enum : uint16_t { CF=1, PF=4, AF=16, ZF=64, SF=128, TF=256, IF=512, DF=1024, OF=2048 };
-enum class CpuModel { I8088, I286, I386, I486 };
+enum class CpuModel { I8088, I286, I386, I486, Pentium };
 struct CpuFault { uint8_t vector; int code; };
 
 class Cpu {
@@ -22,11 +22,20 @@ public:
     // 架构可见状态：通用/段寄存器、控制寄存器、描述符表和 x87。
     CpuModel model = CpuModel::I8088;
     Fpu fpu;
-    bool hasFpu() const { return model == CpuModel::I486; }
+    bool hasFpu() const { return model >= CpuModel::I486; }
     std::function<void(bool)> fpuIrq;
     void clearFpuIrq();
     bool a20 = false;
     uint32_t msw = 0xfff0, cr2 = 0, cr3 = 0;
+    // 奔腾档：CR4 只接受 TSD/DE/MCE（CPUID 不报告 VME/PSE 等，客体不会去开）；
+    // TSC = 宿主虚拟时钟换算值 + tscOffset，并保证单调递增（tscLast）。
+    uint32_t cr4 = 0;
+    uint64_t tscOffset = 0, tscLast = 0;
+    std::array<uint64_t, 3> perfMsr{}; // P5 CESR/CTR0/CTR1（MSR 11h..13h）：只保存写入值。
+    // Pc 绑定：返回按虚拟时钟换算的周期数；为空时每次 RDTSC 只加 1。
+    std::function<uint64_t()> timeStampClock;
+    uint64_t readTsc();
+    bool pentium() const { return model >= CpuModel::Pentium; }
     unsigned cpl = 0;
     struct Table { uint32_t base = 0, limit = 0; };
     struct SystemSegment { uint16_t selector = 0; uint32_t base = 0, limit = 0; uint8_t access = 0; };
@@ -157,7 +166,7 @@ private:
         if (entry.key != tlbKey(linear)) return nullptr;
         const unsigned bits = entry.bits;
         if (user && !(bits & 4)) return nullptr;
-        if (write && (!(bits & 0x40) || (!(bits & 2) && (user || (model == CpuModel::I486 && (msw & 0x10000)))))) return nullptr;
+        if (write && (!(bits & 0x40) || (!(bits & 2) && (user || (model >= CpuModel::I486 && (msw & 0x10000)))))) return nullptr;
         return entry.host + (linear & 4095);
     }
 

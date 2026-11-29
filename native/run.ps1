@@ -2,7 +2,7 @@ param(
     [string]$HardDisk,
     [string]$Floppy,
     [switch]$FullSpeed,
-    [ValidateSet('8088', '286', '386', '486')][string]$Cpu,
+    [ValidateSet('8088', '286', '386', '486', 'pentium')][string]$Cpu,
     [switch]$NormalSpeed,
     [string]$Cdrom,
     [switch]$StableTiming,
