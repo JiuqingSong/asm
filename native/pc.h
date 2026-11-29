@@ -144,8 +144,11 @@ private:
     uint8_t pciLatency = 0;
     void mapPci();
     void installCirrusRom();
-    uint8_t pciRead(unsigned offset) const;
-    void pciWrite(unsigned offset, uint8_t value);
+    static constexpr uint8_t PciHost = 0x00, PciIsa = 0x08, PciIde = 0x09, PciCirrus = 0x10; // 总线 0 的设备号 << 3 | 功能号。
+    bool pciChipset() const { return vga.cirrus() && cpu.pentium(); }
+    bool pciPresent(uint8_t devfn) const;
+    uint8_t pciRead(uint8_t devfn, unsigned offset) const;
+    void pciWrite(uint8_t devfn, unsigned offset, uint8_t value);
     bool pciBios(bool protectedCall);
     bool disk();
     std::unique_ptr<Disk> cdFloppy;

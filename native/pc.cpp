@@ -908,7 +908,27 @@ void Pc::installCirrusRom() {
     cpu.ww(0, 0x40, 0x20); cpu.ww(0, 0x42, 0xc000);
 }
 
-uint8_t Pc::pciRead(unsigned offset) const {
+bool Pc::pciPresent(uint8_t devfn) const {
+    if (devfn == PciCirrus) return vga.cirrus();
+    // 奔腾档模拟 440FX + PIIX3：Windows XP 发现 PCI 总线后只认 PCI IDE，不再探测 ISA 的 1F0h/170h。
+    return pciChipset() && (devfn == PciHost || devfn == PciIsa || devfn == PciIde);
+}
+
+uint8_t Pc::pciRead(uint8_t devfn, unsigned offset) const {
+    if (!pciPresent(devfn)) return 255;
+    if (devfn != PciCirrus) {
+        // 芯片组只提供识别信息：寄存器写入忽略，不需要进快照。IDE 工作在兼容模式（1F0h/170h、IRQ14/15），
+        // 编程接口 00h 表示两个通道都固定为兼容模式且不支持总线主控 DMA，驱动程序只用 PIO。
+        uint32_t value = 0;
+        switch (offset & ~3u) {
+        case 0: value = devfn == PciHost ? 0x12378086 : devfn == PciIsa ? 0x70008086 : 0x70108086; break;
+        case 4: value = devfn == PciHost ? 0x02000006 : devfn == PciIsa ? 0x02000007 : 0x02800001; break;
+        case 8: value = devfn == PciHost ? 0x06000002 : devfn == PciIsa ? 0x06010000 : 0x01010000; break;
+        case 12: value = devfn == PciIsa ? 0x00800000 : 0; break; // ISA 桥是多功能设备，功能 1 才是 IDE。
+        case 0x40: if (devfn == PciIde) value = 0x80008000; break; // IDETIM 位 15：主、从通道的 IDE 译码已启用。
+        }
+        return uint8_t(value >> ((offset & 3) * 8));
+    }
     uint32_t value = 0;
     switch (offset & ~3u) {
     case 0: value = 0x00b81013; break;
@@ -922,7 +942,8 @@ uint8_t Pc::pciRead(unsigned offset) const {
     return uint8_t(value >> ((offset & 3) * 8));
 }
 
-void Pc::pciWrite(unsigned offset, uint8_t value) {
+void Pc::pciWrite(uint8_t devfn, unsigned offset, uint8_t value) {
+    if (devfn != PciCirrus || !vga.cirrus()) return;
     if (offset == 4) pciCommand = value & 0x23;
     else if (offset == 13) pciLatency = value;
     else if ((offset >= 16 && offset < 24) || (offset >= 48 && offset < 52)) {
@@ -945,20 +966,28 @@ bool Pc::pciBios(bool protectedCall) {
     if (!vga.cirrus()) return result(0x81);
     switch (c.reg8(0)) {
     case 1: c.reg8(0, 1); r[BX] = 0x0210; r[CX] = 0; c.r32(DX, 0x20494350); c.r32(DI, 0xfb040); return result(0);
-    case 2: case 3:
-        if (r[SI] || (c.reg8(0) == 2 ? r[DX] != 0x1013 || r[CX] != 0x00b8 : (c.r32(CX) & 0xffffff) != 0x030000)) return result(0x86);
-        r[BX] = 0x10; return result(0);
+    case 2: case 3: {
+        // 按设备号顺序查找第 SI 个匹配的 vendor/device（AL=02h）或类别代码（AL=03h）。
+        unsigned index = r[SI] & 0xffff;
+        for (unsigned devfn = 0; devfn < 256; ++devfn) {
+            if (!pciPresent(uint8_t(devfn))) continue;
+            auto dword = [&](unsigned offset) { uint32_t v = 0; for (unsigned i = 0; i < 4; ++i) v |= uint32_t(pciRead(uint8_t(devfn), offset + i)) << (i * 8); return v; };
+            bool match = c.reg8(0) == 2 ? dword(0) == (uint32_t(r[CX] & 0xffff) << 16 | (r[DX] & 0xffff)) : (dword(8) >> 8) == (c.r32(CX) & 0xffffff);
+            if (match && !index--) { r[BX] = uint16_t(devfn); return result(0); }
+        }
+        return result(0x86);
+    }
     case 8: case 9: case 10: case 11: case 12: case 13: {
         unsigned function = c.reg8(0), size = function == 8 || function == 11 ? 1 : function == 9 || function == 12 ? 2 : 4;
-        if (r[BX] != 0x10) return result(0x86);
+        if ((r[BX] & 0xff00) || !pciPresent(uint8_t(r[BX]))) return result(0x86);
         if (r[DI] >= 256 || (r[DI] & (size - 1)) || unsigned(r[DI]) + size > 256) return result(0x87);
         uint32_t value = c.r32(CX);
         if (function <= 10) {
-            value = 0; for (unsigned i = 0; i < size; ++i) value |= uint32_t(pciRead(r[DI] + i)) << (i * 8);
+            value = 0; for (unsigned i = 0; i < size; ++i) value |= uint32_t(pciRead(uint8_t(r[BX]), r[DI] + i)) << (i * 8);
             if (size == 1) c.reg8(1, uint8_t(value));
             else if (size == 2) r[CX] = uint16_t(value);
             else c.r32(CX, value);
-        } else for (unsigned i = 0; i < size; ++i) pciWrite(r[DI] + i, uint8_t(value >> (i * 8)));
+        } else for (unsigned i = 0; i < size; ++i) pciWrite(uint8_t(r[BX]), r[DI] + i, uint8_t(value >> (i * 8)));
         return result(0);
     }
     default: return result(0x81);
@@ -1254,7 +1283,7 @@ uint8_t Pc::input(uint16_t p) {
     if (sound.enabled && SoundBlaster::owns(p)) return sound.input(p, clock);
     if (vga.cirrus() && p >= 0xcf8 && p <= 0xcfb) return uint8_t(pciAddress >> ((p - 0xcf8) * 8));
     if (vga.cirrus() && p >= 0xcfc && p <= 0xcff)
-        return (pciAddress & 0x80ffff00) == 0x80001000 ? pciRead((pciAddress & 0xfc) + p - 0xcfc) : 255;
+        return (pciAddress & 0x80ff0000) == 0x80000000 ? pciRead(uint8_t(pciAddress >> 8), (pciAddress & 0xfc) + p - 0xcfc) : 255;
     if (vga.cirrus() && !(pciCommand & 1) && p >= 0x3b0 && p <= 0x3df) return 255;
     if (FloppyController::owns(p)) return fdc.input(p, clock);
     if ((at() || p < 0xc0) && DmaController::owns(p)) return dma.input(p);
@@ -1302,7 +1331,7 @@ void Pc::output(uint16_t p, uint8_t v) {
         unsigned shift = (p - 0xcf8) * 8; pciAddress = (pciAddress & ~(255u << shift)) | (uint32_t(v) << shift); return;
     }
     if (vga.cirrus() && p >= 0xcfc && p <= 0xcff) {
-        if ((pciAddress & 0x80ffff00) == 0x80001000) pciWrite((pciAddress & 0xfc) + p - 0xcfc, v);
+        if ((pciAddress & 0x80ff0000) == 0x80000000) pciWrite(uint8_t(pciAddress >> 8), (pciAddress & 0xfc) + p - 0xcfc, v);
         return;
     }
     if (vga.cirrus() && !(pciCommand & 1) && p >= 0x3b0 && p <= 0x3df) return;

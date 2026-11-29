@@ -92,6 +92,24 @@ void cirrusTests() {
     check(c.in(0x3c5) == 0x12, "Cirrus SR6 must ignore the documented don't-care key bits");
     c.outputPort(0xcf8, 0x80001800, 4);
     check(c.inputPort(0xcfc, 4) == 0xffffffff, "Absent PCI functions must not alias the VGA device");
+    c.outputPort(0xcf8, 0x80000900, 4);
+    check(c.inputPort(0xcfc, 4) == 0xffffffff, "486 PCI machines must keep their ISA IDE and not show a PIIX3 IDE function");
+    {
+        // 奔腾档：440FX + PIIX3。Windows XP 发现 PCI 总线后不再探测 ISA IDE，只认 PCI IDE（intelide）。
+        Pc q; q.setModel(CpuModel::Pentium, 64); q.setCirrus(true);
+        auto& d = q.cpu;
+        auto read = [&](unsigned devfn, unsigned offset) { d.outputPort(0xcf8, 0x80000000 | devfn << 8 | offset, 4); return d.inputPort(0xcfc, 4); };
+        check(read(0x00, 0) == 0x12378086 && (read(0x00, 8) >> 8) == 0x060000, "Pentium PCI must have a 440FX host bridge at device 0");
+        check(read(0x08, 0) == 0x70008086 && (read(0x08, 8) >> 8) == 0x060100 && (read(0x08, 12) >> 16 & 0x80),
+            "PIIX3 ISA bridge must be a multifunction device so the IDE function is enumerated");
+        check(read(0x09, 0) == 0x70108086 && (read(0x09, 8) >> 8) == 0x010100 && (read(0x09, 4) & 1),
+            "PIIX3 IDE must report compatibility-mode IDE without bus-master DMA and with I/O decoding on");
+        check(read(0x09, 0x40) == 0x80008000 && read(0x09, 0x10) == 0 && read(0x09, 0x3c) == 0,
+            "PIIX3 IDE must enable both legacy channels and claim no BARs or interrupt pin");
+        d.outputPort(0xcf8, 0x80000940, 4); d.outputPort(0xcfc, 0, 4);
+        check(read(0x09, 0x40) == 0x80008000 && read(0x10, 0) == 0x00b81013, "Chipset writes must not disable IDE decoding or move the VGA function");
+        check(read(0x18, 0) == 0xffffffff && read(0x0a, 0) == 0xffffffff, "Unpopulated PCI slots and functions must read as absent");
+    }
     config(16); c.outputPort(0xcfc, 0xffffffff, 4);
     check(config(16) == 0xfe000000, "GD5446 Revision B framebuffer BAR must claim 32 MiB");
     c.outputPort(0xcfc, 0xe0000000, 4);
