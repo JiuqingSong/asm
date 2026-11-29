@@ -2337,6 +2337,9 @@ void cirrusFirmwareTests(const std::filesystem::path& disk) {
     auto& c = p.cpu;
     unsigned checksum = 0; for (unsigned i = 0; i < 16; ++i) checksum += c.readBus(0xfb000 + i);
     check((checksum & 255) == 0 && c.readDword(0xfb000) == 0x5f32335f, "BIOS32 directory must have a valid signature and checksum");
+    bool pciSignature = false;
+    for (unsigned offset = 0xfffc; offset && !pciSignature; --offset) pciSignature = c.readDword(0xf0000 + offset) == 0x20494350;
+    check(pciSignature, "Windows XP NTDETECT needs the ASCII 'PCI ' signature in segment F000 before it calls INT 1Ah B101h");
     auto interrupt = [&](uint8_t vector, uint16_t ax) {
         c.loadSegment(CS, 0); c.loadSegment(SS, 0); c.ip = 0x500; c.r[SP] = 0x9000;
         c.mem[0x500] = 0xcd; c.mem[0x501] = vector; c.mem[0x502] = 0xf4;

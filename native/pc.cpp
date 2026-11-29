@@ -1085,6 +1085,10 @@ void Pc::boot(uint8_t drive) {
         std::copy(std::begin(directory), std::end(directory), cpu.mem.begin() + 0xfb000);
         unsigned sum = 0; for (auto byte : directory) sum += byte;
         cpu.mem[0xfb00a] = uint8_t(-sum);
+        // 真实 PCI BIOS 的 F000 段里都有 ASCII "PCI "。Windows XP 的 NTDETECT 先从 F000:FFFC 向下找这个签名，
+        // 找不到就不调用 INT 1Ah B101h，注册表里没有 PCI 总线，HAL 也就不建立 PCI bus 设备（看不到显卡）。
+        const uint8_t signature[] = {'P','C','I',' '};
+        std::copy(std::begin(signature), std::end(signature), cpu.mem.begin() + 0xfb010);
         // F1 E0 / RETF：查询 BIOS32 的 $PCI 服务；F1 E1 / RETF：保护模式 PCI BIOS。
         cpu.mem[0xfb020] = 0xf1; cpu.mem[0xfb021] = 0xe0; cpu.mem[0xfb022] = 0xcb;
         cpu.mem[0xfb040] = 0xf1; cpu.mem[0xfb041] = 0xe1; cpu.mem[0xfb042] = 0xcb;
