@@ -87,6 +87,14 @@ public:
         return value != 0;
     }
     void sound(bool value) { number(L"SoundBlaster16", value ? 1 : 0); }
+    // 386 及以上的内存 MiB；0 表示按 CPU 默认（16 MiB）。8088/286 不使用这个设置。
+    unsigned memory() const {
+        auto value = number(L"MemoryMiB", 0);
+        if (value != 0 && value != 16 && value != 32 && value != 64 && value != 128 && value != 256)
+            throw std::runtime_error("Invalid memory size in native preferences");
+        return unsigned(value);
+    }
+    void memory(unsigned value) { number(L"MemoryMiB", value); }
     std::filesystem::path floppy() const { return imagePath(L"Floppy"); }
     void floppy(const std::filesystem::path& path) { imagePath(L"Floppy", path); }
     std::filesystem::path hard() const { return imagePath(L"HardDisk"); }

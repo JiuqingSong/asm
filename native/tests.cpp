@@ -547,7 +547,8 @@ void preferenceTests() {
             check(prefs.cpu() == CpuModel::I8088 && !prefs.fullSpeed() && !prefs.stableTiming() && prefs.floppy().empty() && prefs.hard().empty(),
                 "First launch must retain the default CPU, speed and empty disk preferences");
             prefs.cpu(CpuModel::I286); prefs.fullSpeed(true); prefs.floppy(path);
-            prefs.hard(hardPath); prefs.overlay(path); prefs.stableTiming(true);
+            check(prefs.memory() == 0, "First launch must keep the CPU's default memory size");
+            prefs.hard(hardPath); prefs.overlay(path); prefs.stableTiming(true); prefs.memory(128);
         }
         {
             Preferences prefs(key.c_str());
@@ -556,6 +557,7 @@ void preferenceTests() {
             check(prefs.hard() == std::filesystem::absolute(hardPath),
                 "Selected Windows hard disk with spaces and Unicode must survive reopening preferences");
             check(prefs.overlay() == std::filesystem::absolute(path), "Overlay Unicode path must survive reopening preferences");
+            check(prefs.memory() == 128, "Memory size chosen for Windows XP must survive reopening preferences");
             prefs.overlay({}); check(prefs.overlay().empty(), "Switching back to direct disk access must clear the stored overlay");
             prefs.hard(path);
             prefs.cpu(CpuModel::I386);

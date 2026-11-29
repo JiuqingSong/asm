@@ -21,7 +21,15 @@
 // Win32 前端与无界面脚本共用 Pc；模拟执行、输入、绘图由同一消息线程协调。
 using namespace asm86;
 namespace {
-enum { LoadFloppy=101, EjectFloppy, LoadHard, NewHard, BootA, BootC, Reset, Original, Maximize, Quit, FullSpeed, Cpu8088, Cpu286, Cpu386, Cpu486, CpuPentium, CtrlAltDel, LoadCdrom, EjectCdrom, NewHard126, NewHard504, StableTiming, LoadOverlay, DiscardOverlay, PauseResume, NewHard2048, NewHard8192, NewHard32768, BootCd, SaveSnapshot, LoadSnapshot, SoundCard };
+enum { LoadFloppy=101, EjectFloppy, LoadHard, NewHard, BootA, BootC, Reset, Original, Maximize, Quit, FullSpeed, Cpu8088, Cpu286, Cpu386, Cpu486, CpuPentium, CtrlAltDel, LoadCdrom, EjectCdrom, NewHard126, NewHard504, StableTiming, LoadOverlay, DiscardOverlay, PauseResume, NewHard2048, NewHard8192, NewHard32768, BootCd, SaveSnapshot, LoadSnapshot, SoundCard, Memory16, Memory32, Memory64, Memory128, Memory256 };
+constexpr unsigned MemorySizes[] = {16, 32, 64, 128, 256}; // 与 Memory16..Memory256 菜单 ID 顺序一致。
+
+// 内存菜单单选：未配置时按 CPU 默认 16 MiB 勾选。
+void checkMemoryMenu(HWND hwnd, unsigned mib) {
+    unsigned id = Memory16;
+    for (unsigned i = 0; i < std::size(MemorySizes); ++i) if (MemorySizes[i] == (mib ? mib : 16)) id = Memory16 + i;
+    if (!CheckMenuRadioItem(GetMenu(hwnd), Memory16, Memory256, id, MF_BYCOMMAND)) throw std::runtime_error("Cannot update memory menu");
+}
 std::unique_ptr<Pc> pc;
 AudioOutput audioOutput;
 MidiOutput midiOutput;
@@ -322,6 +330,7 @@ void command(HWND hwnd, int id) {
                     pressedKeys.fill(false); mouseFractionX = mouseFractionY = 0;
                     configuredMemory = pc->cpu.supports386() ? unsigned(pc->cpu.mem.size() >> 20) : 0;
                     defaultVideo = false;
+                    checkMemoryMenu(hwnd, configuredMemory);
                     if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, CpuPentium, Cpu8088 + unsigned(pc->cpu.model), MF_BYCOMMAND))
                         throw std::runtime_error("Cannot update snapshot CPU menu");
                     original(hwnd);
@@ -417,6 +426,15 @@ void command(HWND hwnd, int id) {
         if (!CheckMenuRadioItem(GetMenu(hwnd), Cpu8088, CpuPentium, id, MF_BYCOMMAND))
             throw std::runtime_error("Cannot update CPU menu");
         if (preferences) preferences->cpu(pc->cpu.model);
+        break;
+    case Memory16: case Memory32: case Memory64: case Memory128: case Memory256:
+        if (poweredOn || running) { MessageBoxW(hwnd, L"Power off the machine before changing the memory size (Machine > Power off).", L"Memory", MB_OK); break; }
+        configuredMemory = MemorySizes[id - Memory16];
+        // 8088/286 固定 1 MiB / 16 MiB 地址空间；设置保存下来，切到 386 及以上时生效。
+        if (pc->cpu.supports386()) { pc->setModel(pc->cpu.model, configuredMemory); if (defaultVideo) pc->setCirrus(true); }
+        poweredOn = false;
+        checkMemoryMenu(hwnd, configuredMemory);
+        if (preferences) preferences->memory(configuredMemory);
         break;
     case FullSpeed:
         fullSpeed = !fullSpeed;
@@ -1035,7 +1053,9 @@ int application(int argc, wchar_t** argv) {
         // 仅交互 GUI 恢复/保存用户偏好；headless 与 ui-test 完全隔离真实用户设置。
         preferences = std::make_unique<Preferences>();
         if (!cpuSpecified) pc->setModel(preferences->cpu());
-        if (configuredMemory) pc->setModel(pc->cpu.model, configuredMemory);
+        if (configuredMemory) preferences->memory(configuredMemory);
+        else configuredMemory = preferences->memory();
+        if (configuredMemory && pc->cpu.supports386()) pc->setModel(pc->cpu.model, configuredMemory);
         if (!speedSpecified) fullSpeed = preferences->fullSpeed();
         if (!timingSpecified) stableTiming = preferences->stableTiming();
         if (!soundSpecified) pc->sound.enabled = preferences->sound();
@@ -1130,6 +1150,13 @@ int application(int argc, wchar_t** argv) {
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::I386 ? MF_CHECKED : MF_UNCHECKED), Cpu386, L"CPU: 80386 / AT (experimental)");
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::I486 ? MF_CHECKED : MF_UNCHECKED), Cpu486, L"CPU: 80486DX / AT (experimental)");
     AppendMenuW(machine, MF_STRING | (pc->cpu.model == CpuModel::Pentium ? MF_CHECKED : MF_UNCHECKED), CpuPentium, L"CPU: Pentium / AT (experimental, for Windows XP)");
+    auto memoryMenu = CreatePopupMenu();
+    for (unsigned i = 0; i < std::size(MemorySizes); ++i) {
+        auto label = L"Memory: " + std::to_wstring(MemorySizes[i]) + L" MB" + (MemorySizes[i] == 16 ? L" (default)" : MemorySizes[i] == 128 ? L" (Windows XP)" : L"");
+        bool selected = MemorySizes[i] == (configuredMemory ? configuredMemory : 16);
+        AppendMenuW(memoryMenu, MF_STRING | (selected ? MF_CHECKED : MF_UNCHECKED), Memory16 + i, label.c_str());
+    }
+    AppendMenuW(machine, MF_POPUP, UINT_PTR(memoryMenu), L"Memory (80386 and later)");
     AppendMenuW(view, MF_STRING, Original, L"Original size");
     AppendMenuW(view, MF_STRING, Maximize, L"Maximize");
     AppendMenuW(menu, MF_POPUP, UINT_PTR(disks), L"Disks");
@@ -1503,6 +1530,16 @@ int application(int argc, wchar_t** argv) {
         if (pc->sound.enabled != soundBefore || ((GetMenuState(menu, SoundCard, MF_BYCOMMAND) & MF_CHECKED) != 0) != soundBefore)
             throw std::runtime_error("Sound Blaster 16 menu did not restore the previous setting");
         std::cout << "Sound Blaster 16 menu / title / powered-off toggle checks passed\n";
+        SendMessageW(hwnd, WM_COMMAND, CpuPentium, 0);
+        SendMessageW(hwnd, WM_COMMAND, Memory128, 0);
+        if (pc->cpu.mem.size() != (size_t(128) << 20) || !(GetMenuState(menu, Memory128, MF_BYCOMMAND) & MF_CHECKED) || !pc->vga.cirrus())
+            throw std::runtime_error("Memory menu did not give the Pentium machine 128 MiB");
+        SendMessageW(hwnd, WM_COMMAND, Cpu486, 0);
+        if (pc->cpu.mem.size() != (size_t(128) << 20)) throw std::runtime_error("Switching CPU lost the chosen memory size");
+        SendMessageW(hwnd, WM_COMMAND, Memory16, 0);
+        if (pc->cpu.mem.size() != (size_t(16) << 20) || !(GetMenuState(menu, Memory16, MF_BYCOMMAND) & MF_CHECKED))
+            throw std::runtime_error("Memory menu did not restore the 16 MiB default");
+        std::cout << "Memory menu / CPU switch keeps memory size checks passed\n";
         SendMessageW(hwnd, WM_COMMAND, Cpu8088, 0);
         if (pc->at() || !(GetMenuState(menu, Cpu8088, MF_BYCOMMAND) & MF_CHECKED))
             throw std::runtime_error("8088 CPU selection was not restored");
