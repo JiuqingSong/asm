@@ -1116,8 +1116,12 @@ void Pc::boot(uint8_t drive) {
         cpu.mem[0xfb00a] = uint8_t(-sum);
         // 真实 PCI BIOS 的 F000 段里都有 ASCII "PCI "。Windows XP 的 NTDETECT 先从 F000:FFFC 向下找这个签名，
         // 找不到就不调用 INT 1Ah B101h，注册表里没有 PCI 总线，HAL 也就不建立 PCI bus 设备（看不到显卡）。
-        const uint8_t signature[] = {'P','C','I',' '};
-        std::copy(std::begin(signature), std::end(signature), cpu.mem.begin() + 0xfb010);
+        // 但 NTDETECT 报告了 PCI 总线后，Windows 2000/XP 的 atapi 不再探测 ISA 的 1F0h/170h，只认 PCI IDE；
+        // 所以签名只放在带 PIIX3 IDE 的奔腾档。486 没有 PCI IDE，加了签名 Windows 2000 会 STOP 0x7B。
+        if (pciChipset()) {
+            const uint8_t signature[] = {'P','C','I',' '};
+            std::copy(std::begin(signature), std::end(signature), cpu.mem.begin() + 0xfb010);
+        }
         // F1 E0 / RETF：查询 BIOS32 的 $PCI 服务；F1 E1 / RETF：保护模式 PCI BIOS。
         cpu.mem[0xfb020] = 0xf1; cpu.mem[0xfb021] = 0xe0; cpu.mem[0xfb022] = 0xcb;
         cpu.mem[0xfb040] = 0xf1; cpu.mem[0xfb041] = 0xe1; cpu.mem[0xfb042] = 0xcb;

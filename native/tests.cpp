@@ -2357,9 +2357,20 @@ void cirrusFirmwareTests(const std::filesystem::path& disk) {
     auto& c = p.cpu;
     unsigned checksum = 0; for (unsigned i = 0; i < 16; ++i) checksum += c.readBus(0xfb000 + i);
     check((checksum & 255) == 0 && c.readDword(0xfb000) == 0x5f32335f, "BIOS32 directory must have a valid signature and checksum");
-    bool pciSignature = false;
-    for (unsigned offset = 0xfffc; offset && !pciSignature; --offset) pciSignature = c.readDword(0xf0000 + offset) == 0x20494350;
-    check(pciSignature, "Windows XP NTDETECT needs the ASCII 'PCI ' signature in segment F000 before it calls INT 1Ah B101h");
+    auto pciSignature = [](Cpu& cpu) {
+        for (unsigned offset = 0xfffc; offset; --offset) if (cpu.readDword(0xf0000 + offset) == 0x20494350) return true;
+        return false;
+    };
+    // NTDETECT 见到签名就报告 PCI 总线，Windows 2000/XP 的 atapi 随即只认 PCI IDE：486 没有 PCI IDE，不能带签名。
+    check(!pciSignature(c), "A 486 PCI machine without PCI IDE must not carry the 'PCI ' signature (Windows 2000 STOP 0x7B)");
+    {
+        // 同一映像不能同时打开两次：先换下 486 的硬盘，检查完奔腾再装回。
+        auto hard = std::move(p.hard);
+        Pc pentium; pentium.setModel(CpuModel::Pentium); pentium.setCirrus(true);
+        pentium.hard = std::move(hard); pentium.boot(0x80);
+        check(pciSignature(pentium.cpu), "Windows XP NTDETECT needs the ASCII 'PCI ' signature in segment F000 before it calls INT 1Ah B101h");
+        p.hard = std::move(pentium.hard);
+    }
     auto interrupt = [&](uint8_t vector, uint16_t ax) {
         c.loadSegment(CS, 0); c.loadSegment(SS, 0); c.ip = 0x500; c.r[SP] = 0x9000;
         c.mem[0x500] = 0xcd; c.mem[0x501] = vector; c.mem[0x502] = 0xf4;

@@ -1061,8 +1061,10 @@ SHA256 与优化前逐字节相同：
 **PCI 签名（Windows XP 看不到显卡的原因）。** XP 的 NTDETECT 调用 `INT 1Ah AX=B101h` 之前，
 先从 `F000:FFFC` 向下逐字节查找 ASCII `"PCI "`，找不到就认为没有 PCI BIOS。原先的自编 BIOS 没有这个签名，
 XP 注册表里没有 PCI 总线，HAL 不建立 PCI bus，设备管理器中“系统设备”下没有 PCI bus，也没有“显示卡”，
-只能用 640×480×16 色的 vga.sys。现在启用 Cirrus 时在 `F000:B010` 放入 `"PCI "`；
-NTDETECT 每次启动都会重新检测。
+只能用 640×480×16 色的 vga.sys。现在奔腾档启用 Cirrus 时在 `F000:B010` 放入 `"PCI "`；
+NTDETECT 每次启动都会重新检测。签名只放在奔腾档：NTDETECT 报告 PCI 总线后，Windows 2000/XP 的 atapi
+不再探测 ISA 的 1F0h/170h，只认 PCI IDE，而 386/486 没有 PCI IDE。起初 486 也放了签名，
+Windows 2000 在 486 上就 `STOP 0x7B (…, 0xC0000034)` 了。
 
 **PIIX3 芯片组（奔腾档）。** XP 的 atapi 只在没有 PCI 总线时才探测 ISA 的 1F0h/170h；有了 PCI 总线却没有
 PCI IDE，引导时找不到硬盘（`STOP 0x7B`，`\ArcName\multi(0)disk(0)rdisk(0)partition(1)` 不存在），
@@ -1070,7 +1072,8 @@ PCI IDE，引导时找不到硬盘（`STOP 0x7B`，`\ArcName\multi(0)disk(0)rdis
 440FX 主机桥（`8086:1237`，设备 0）、PIIX3 ISA 桥（`8086:7000`，设备 1 功能 0，多功能）和 PIIX3 IDE
 （`8086:7010`，设备 1 功能 1）。IDE 两个通道固定在兼容模式（仍是 1F0h/170h、IRQ14/15），编程接口 00h
 不声明总线主控，驱动程序只用 PIO；IDETIM 报告两个通道已启用，芯片组寄存器写入一律忽略，不进快照。
-PCI BIOS 的 `B102h/B103h` 按设备号顺序查找全部功能。386/486 的 PCI 仍只有 Cirrus，Windows 98/2000 不受影响。
+PCI BIOS 的 `B102h/B103h` 按设备号顺序查找全部功能。386/486 的 PCI 仍只有 Cirrus，也没有 `"PCI "` 签名，
+Windows 98/2000 在 486 上照旧运行。
 
 **迁移在旧版本上装好的 XP。** 安装时没有 PCI 的 XP 把 `pci`、`intelide` 设为禁用，系统目录里也没有
 `pci.sys`、`intelide.sys`，关键设备数据库里没有 PCI 根总线和 PCI IDE，换到新版会 `STOP 0x7B` 反复重启。
@@ -1079,6 +1082,15 @@ PCI BIOS 的 `B102h/B103h` 按设备号顺序查找全部功能。386/486 的 PC
 `pci_hal#pnp0a03`（pci）、`pci#ven_8086&dev_7010`（intelide）和 `internal_ide_channel` /
 `primary_ide_channel` / `secondary_ide_channel`（atapi）；关机后用新版启动。XP 会自行安装新设备并要求重启一次，
 重启后 Cirrus Logic 5446 驱动生效（已在用户 XP 映像的差分盘上完整验证：640×480 彩色桌面，分辨率可在显示属性中调整）。
+
+**迁移在旧版本上装好的 Windows 2000。** 情况与 XP 相同：奔腾档有了签名和 PIIX3 后 `STOP 0x7B`。
+这样的 Windows 2000 装好时没有 `pci.sys`（Cirrus 驱动通过 HAL 的旧总线接口访问 PCI），关键设备数据库里也没有
+PCI 根总线和 PIIX3 IDE。迁移软盘 `w2k-pci-fix.img` 里有 `W2KPCI.CMD` 和 `W2KPCI.REG`：先在 **486** 上启动
+Windows 2000（486 没有签名，照旧能启动），插入软盘运行 `a:\w2kpci.cmd`。它从系统自己的
+`Driver Cache\i386` 里的 `driver.cab`（以及 `sp*.cab`，新的覆盖旧的）解出 `pci.sys`、`intelide.sys`、
+`pciidex.sys`，把 `pci`、`intelide` 设为开机启动，并加入与 XP 相同的关键设备数据库条目。关机后换到奔腾档启动，
+Windows 2000 会安装新设备并要求重启一次。已在用户 Windows 2000 映像的副本上完整验证：
+迁移后奔腾档能进桌面，重启后 1024×768 桌面正常。
 
 **安装进度。** 文本安装（复制文件）、重启后的图形安装、设备安装都已在无界面脚本中跑通，
 停在“区域和语言选项”页。XP 安装写入硬盘的数据超过原来 512 MiB 的 COW 快照上限，
