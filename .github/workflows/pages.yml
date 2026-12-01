@@ -36,6 +36,7 @@ jobs:
       - name: 编译
         run: |
           export VITE_APP_VERSION="0.$(git rev-list --count HEAD)"
+          export VITE_NO_NATIVE_DOWNLOAD=1   # GitHub Pages 不提供原生版下载链接
           npx vite build --base=./
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

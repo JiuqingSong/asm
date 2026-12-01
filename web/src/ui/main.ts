@@ -1596,3 +1596,29 @@ if (import.meta.env.DEV) (window as unknown as { __app: App }).__app = app;
 const brand = document.querySelector('.brand') as HTMLElement;
 brand.title = `AsmPerfect 86 版本 ${import.meta.env.VITE_APP_VERSION ?? '开发版'}`;
 $('version').textContent = import.meta.env.VITE_APP_VERSION ? 'v' + import.meta.env.VITE_APP_VERSION : '开发版';
+
+// Download link for the Windows native build, shown only when the server that hosts this page offers one
+// (api/v1/app). Builds with VITE_NO_NATIVE_DOWNLOAD set (GitHub Pages) leave it out entirely.
+if (!import.meta.env.VITE_NO_NATIVE_DOWNLOAD) void showNativeDownload();
+
+async function showNativeDownload(): Promise<void> {
+  try {
+    const res = await fetch('api/v1/app', { cache: 'no-store' });
+    if (!res.ok) return;
+    const info = await res.json() as { version?: string; fileName?: string; size?: number; url?: string };
+    if (!info.fileName) return;
+    const p = $('native-download');
+    const a = document.createElement('a');
+    a.href = (info.url ?? '/download').replace(/^\//, '');
+    a.textContent = `⬇ 下载 Windows 原生版${info.version ? ' ' + info.version : ''}`;
+    a.download = info.fileName;
+    const note = document.createElement('small');
+    note.textContent = (info.size ? `${(info.size / 1048576).toFixed(1)} MB，` : '') + '单个 EXE，直接运行（数值库许可见 ';
+    const lic = document.createElement('a');
+    lic.href = 'softfloat-license.txt';
+    lic.textContent = 'softfloat-license.txt';
+    note.append(lic, '）');
+    p.replaceChildren(a, note);
+    p.hidden = false;
+  } catch { /* no server API (vite dev server, file://): no link */ }
+}

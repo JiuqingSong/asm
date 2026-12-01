@@ -1,0 +1,11 @@
+# Only what the image needs (deploy/Dockerfile; BuildKit reads this file in place of a root
+# .dockerignore): the web app's sources, public/ and the page server.
+*
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!public/
+!deploy/server.py
