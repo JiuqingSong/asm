@@ -26,6 +26,7 @@ web/       网页版（src、tests、tools、package.json 等）
 shared/    两版共用：softfloat/（Berkeley SoftFloat 3e 源码 + 数值内核），test-data/（真机测试集，不在仓库里）
 public/    网页发布时原样复制的文件
 setup.bat  安装开发工具
+build.bat  完整编译网页版和原生版（build.bat test 再跑测试；build.bat web / native 只编译一个）
 ```
 
 ### C++ 原生桌面版（Windows，首版）
