@@ -326,7 +326,7 @@ NT 的 BIOS 中断模拟器会把 IVT 中的段:偏移双字写入返回 EIP；
 创建分区、格式化及文件复制尚未端到端自动验证；用户已手动完成图形安装并进入桌面，
 已安装硬盘的副本可冷启动到“开始使用 Windows 2000”桌面，串口鼠标可移动和点击（见下）。
 **图形安装“请稍候”不是死锁，而是很慢，并且需要光盘。** 用户的已复制文件硬盘以只读底盘 + 独立 COW、
-486 / 128 MiB、挂载三合一 ISO 无窗口复现，并用 `tools/nt-walk.mjs` 从内存转储读取 NT 5.0 的进程、
+486 / 128 MiB、挂载三合一 ISO 无窗口复现，并用 `native/tools/nt-walk.mjs` 从内存转储读取 NT 5.0 的进程、
 线程、等待对象与用户态调用栈：
 
 - 进入“请稍候”后，`setup.exe` 主线程一直在 `rsaenh.dll!CPHashData`（经 `CRYPT32`）计算散列，
@@ -707,8 +707,8 @@ CPU 支持 186/286 指令、段描述符缓存、特权级、门、中断/异常
 
 ```powershell
 .\native\build\native-tests.exe
-node .\native\test-cpu.mjs                    # 复用 test-data\8088 真机测试数据
-node .\native\test-cpu.mjs --limit=100         # 每个操作码文件抽测 100 条
+node .\native\tests\test-cpu.mjs              # 复用 shared\test-data\8088 真机测试数据
+node .\native\tests\test-cpu.mjs --limit=100   # 每个操作码文件抽测 100 条
 
 # 实际创建窗口，检查显示、全速/正常切换、键盘、重绘及停止：
 $p = Start-Process .\native\build\asm86-native.exe -ArgumentList '--ui-test' -Wait -PassThru
@@ -716,11 +716,11 @@ if ($p.ExitCode -ne 0) { throw 'UI check failed' }
 
 # 三张 .img 按文件名排序必须依次为安装盘 1、2、3。
 # 目标文件必须不存在；安装失败时保留映像供排查。
-.\native\test-dos.ps1 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos622.img'
+.\native\tests\test-dos.ps1 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos622.img'
 # 同样验证 286 / AT：
-.\native\test-dos.ps1 -Cpu 286 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos286.img'
+.\native\tests\test-dos.ps1 -Cpu 286 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos286.img'
 # 验证最大容量，原有默认仍为 31.5 MiB：
-.\native\test-dos.ps1 -Cpu 286 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos504.img' -HardDiskMiB 504
+.\native\tests\test-dos.ps1 -Cpu 286 -MediaDirectory 'D:\MS-DOS 6.22' -HardDisk 'D:\images\new-dos504.img' -HardDiskMiB 504
 ```
 
 DOS 验证在同一个 C++ 执行核心上无窗口运行，向真实 Setup 发送键盘输入，
@@ -761,7 +761,7 @@ Windows 95 Setup 的 `INT 67h / AX=DE00h` VCPI 探测返回非零 AH，明确报
 ## 已安装系统自动回归
 
 ```powershell
-.\native\test-os.ps1 -DosImage 'D:\images\DOS.img' -Win31Image '.\native\win31-386.img' `
+.\native\tests\test-os.ps1 -DosImage 'D:\images\DOS.img' -Win31Image '.\native\win31-386.img' `
   -Win95Image 'D:\images\Windows95.img' -Win98Image 'D:\images\Windows98_8GB.img'
 ```
 
@@ -787,7 +787,7 @@ Windows 98 默认分别测试 `real-full`、`real-normal`、`stable-full`、`sta
 仅测试自己的已安装 Windows 98 镜像，可显式跳过其他系统：
 
 ```powershell
-.\native\test-os.ps1 -DosImage '' -Win31Image '' -Win98Image 'D:\images\Windows98_8GB.img' `
+.\native\tests\test-os.ps1 -DosImage '' -Win31Image '' -Win98Image 'D:\images\Windows98_8GB.img' `
   -Win98TimingModes real-full,real-normal,stable-full,stable-normal -Win98SoakSeconds 300
 ```
 
@@ -1121,7 +1121,7 @@ vga.sys 绘图当成卡死，在第一次进入图形安装时蓝屏 `STOP 0xEA`
 
 ## x87 数学协处理器
 
-已原生编译复用 `vendor/softfloat` 的 8086 特化和 `tools/softfloat/kernel.c`，
+已原生编译复用 `shared/softfloat/berkeley` 的 8086 特化和 `shared/softfloat/kernel.c`，
 保留与网页版共用的 80 位格式、64 位有效数、24/53/64 位精度控制、
 四种舍入、整数/IEEE 浮点转换及异常标志，包括未屏蔽寄存器上溢/下溢的指数回绕。
 不以宿主 `double` 近似扩展精度，数值入口串行保护共享内核状态。
@@ -1161,9 +1161,9 @@ CPU 空闲等待期间设备按宿主时间推进，避免空闲时加速时钟�
 - `fpu.h/cpp`、`fpu-math.h/inl`：x87 指令、寄存器栈、环境及多字定点超越函数。
 - `pc.h/cpp`：设备、BIOS、启动和磁盘映像；磁盘 I/O 使用 Windows API。
 - `video.h/cpp`：VGA 显存、寄存器、调色板和图形像素。
-- `font8x8.h`：从 `src/machine/font8x8.ts` 的 `builtinFont()` 导出的原生 ROM 字形数据。
+- `font8x8.h`：从 `web/src/machine/font8x8.ts` 的 `builtinFont()` 导出的原生 ROM 字形数据。
 - `serial.h/cpp`：COM1 的 8250 UART 和 Microsoft 串口鼠标。
 - `main.cpp`：Win32/GDI 窗口、输入、等比缩放及无窗口验证入口。
 - `display.h`：显示区域的等比布局。
 - `timing.h`：实时设备时钟、分型号 CPU 预算和全速调度。
-- `tests.cpp`、`test-cpu.mjs`、`test-dos.ps1`：核心回归、真机数据和真实安装验证。
+- `tests/`（`tests.cpp`、`test-cpu.mjs`、`test-dos.ps1`、`test-os.ps1` 等）：核心回归、真机数据和真实安装验证。

@@ -1,7 +1,7 @@
 // 用 SingleStepTests/8088 测试集验证 CPU 模拟器。
 // 用法：npm run test:cpu [-- 操作码过滤...] [--limit=N] [--verbose]
 //   例：npm run test:cpu -- 00 F6.7 --limit=500
-// 测试数据放在 test-data/8088/（*.json.gz + metadata.json）。
+// 测试数据放在 shared/test-data/8088/（*.json.gz + metadata.json）。
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { CPU, AX, BX, CX, DX, SP, BP, SI, DI, ES, CS, SS, DS } from '../src/cpu/cpu.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(here, '..', 'test-data', '8088');
+const dataDir = join(here, '..', '..', 'shared', 'test-data', '8088');
 if (!existsSync(join(dataDir, 'metadata.json'))) {
   console.error('找不到测试数据：' + dataDir);
   process.exit(2);

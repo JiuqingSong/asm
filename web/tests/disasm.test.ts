@@ -78,7 +78,7 @@ describe('反汇编', () => {
     ...readdirSync(here('ml')).filter(f => f.endsWith('.asm')).map(f => [f, readFileSync(here('ml/' + f), 'latin1')] as [string, string]),
     ...EXAMPLES.map(e => [e.id, e.source] as [string, string]),
   ];
-  for (const f of ['../../send.asm', '../../receive.asm']) if (existsSync(here(f))) sources.push([f, readFileSync(here(f), 'latin1')]);
+  for (const f of ['../../../send.asm', '../../../receive.asm']) if (existsSync(here(f))) sources.push([f, readFileSync(here(f), 'latin1')]);
 
   for (const [name, src] of sources) {
     it(`往返对照：${name}`, () => {

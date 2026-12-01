@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { disassemble } from '../src/cpu/disasm.ts';
 import { readMoo } from './moo.ts';
-const dir = join(import.meta.dirname, '..', 'test-data', '80386');
+const dir = join(import.meta.dirname, '..', '..', 'shared', 'test-data', '80386');
 let n = 0, bad = 0;
 for (const f of readdirSync(dir).filter(f => f.endsWith('.MOO.gz'))) {
   for (const t of readMoo(join(dir, f)).tests.slice(0, 50)) {

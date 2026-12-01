@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { disassemble } from '../src/cpu/disasm.ts';
 
-const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'test-data', '8088');
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'test-data', '8088');
 const limit = +(process.argv[2] ?? 500);
 let total = 0, bad = 0;
 const samples: string[] = [];

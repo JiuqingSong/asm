@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
-const root = resolve(import.meta.dirname, '..');
-const data = join(root, 'test-data', '8088');
+const root = resolve(import.meta.dirname, '..', '..');
+const data = join(root, 'shared', 'test-data', '8088');
 const meta = JSON.parse(readFileSync(join(data, 'metadata.json'), 'utf8')).opcodes;
 const args = process.argv.slice(2);
 const limit = Number(args.find(a => a.startsWith('--limit='))?.slice(8) ?? Infinity);
@@ -34,7 +34,7 @@ try {
     const buffer = Buffer.alloc(words.length * 4);
     words.forEach((value, i) => buffer.writeUInt32LE(value, i * 4));
     const corpus = join(temp, 'cases.bin'); writeFileSync(corpus, buffer);
-    const result = spawnSync(join(import.meta.dirname, 'build', 'native-tests.exe'), [corpus], { encoding: 'utf8' });
+    const result = spawnSync(join(import.meta.dirname, '..', 'build', 'native-tests.exe'), [corpus], { encoding: 'utf8' });
     if (result.error) throw result.error;
     total += tests.length;
     if (result.status !== 0) { ++failures; console.error(base, result.stdout, result.stderr); }

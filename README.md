@@ -6,10 +6,26 @@
 
 ## 运行
 
+新 clone 的仓库先在根目录运行一次 `setup.bat`，安装 Node.js、Zig 0.14.1 并装好网页版的 npm 依赖。
+
+网页版的代码和 `package.json` 在 `web/` 下，npm 命令都在 `web/` 里运行：
+
 ```bash
+cd web
 npm install
 npm run dev        # 打开 http://localhost:5173
-npm run build      # 生成静态网页到 dist/
+npm run build      # 生成静态网页到 web/dist/
+```
+
+### 目录
+
+```
+docs/      文档
+native/    C++ 原生桌面版（native/tests 测试，native/tools 调试脚本）
+web/       网页版（src、tests、tools、package.json 等）
+shared/    两版共用：softfloat/（Berkeley SoftFloat 3e 源码 + 数值内核），test-data/（真机测试集，不在仓库里）
+public/    网页发布时原样复制的文件
+setup.bat  安装开发工具
 ```
 
 ### C++ 原生桌面版（Windows，首版）
@@ -82,6 +98,8 @@ AT 平台的硬盘另提供第一通道 IDE PIO / IRQ14，与 BIOS 共享映像�
 
 ## 测试
 
+在 `web/` 下运行：
+
 ```bash
 npm test                                  # 汇编器 + 虚拟机 + 示例程序的端到端测试
 npm run test:cpu                          # 用 SingleStepTests/8088 真机测试集验证 CPU（约 300 万个用例）
@@ -96,16 +114,16 @@ node tools/serial-demo.ts send.asm recv.asm 286 buffered   # 双机串口文件�
 # URL=http://localhost:5173/ node tools/ui-sound-check.mjs    # SB16/DMA 到浏览器实际 PCM 输出，暂停/恢复与全速静音
 ```
 
-`test:cpu` 需要先把测试集下载到 `test-data/8088/`（约 730MB，见 https://github.com/SingleStepTests/8088 的 `v2` 目录）；`test:cpu386` 需要 `test-data/80386/`（约 600MB，https://github.com/SingleStepTests/80386 的 `v1_ex_real_mode` 目录，MOO 格式）。
+`test:cpu` 需要先把测试集下载到 `shared/test-data/8088/`（约 730MB，见 https://github.com/SingleStepTests/8088 的 `v2` 目录）；`test:cpu386` 需要 `shared/test-data/80386/`（约 600MB，https://github.com/SingleStepTests/80386 的 `v1_ex_real_mode` 目录，MOO 格式）。
 
 ### SoftFloat 数值核心
 
-使用 [Berkeley SoftFloat 3e](https://www.jhauser.us/arithmetic/SoftFloat.html) 的原始 C 源码和 `8086` 专用 NaN 规则，位于 `vendor/softfloat/`。上游归档 https://www.jhauser.us/arithmetic/SoftFloat-3e.zip 的 SHA256 为 `21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746`；`Makefile` 保留其 FAST_INT64 构建的源文件清单。许可证见 [vendor/softfloat/COPYING.txt](vendor/softfloat/COPYING.txt)，网页发布同时包含 `softfloat-license.txt`。
+使用 [Berkeley SoftFloat 3e](https://www.jhauser.us/arithmetic/SoftFloat.html) 的原始 C 源码和 `8086` 专用 NaN 规则，位于 `shared/softfloat/berkeley/`。上游归档 https://www.jhauser.us/arithmetic/SoftFloat-3e.zip 的 SHA256 为 `21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746`；`Makefile` 保留其 FAST_INT64 构建的源文件清单。许可证见 [shared/softfloat/berkeley/COPYING.txt](shared/softfloat/berkeley/COPYING.txt)，网页发布同时包含 `softfloat-license.txt`。
 
-普通开发、测试和发布不需要 C 编译器：生成的 WASM 已内嵌在 `src/cpu/softfloat-wasm.ts`，不会联网获取数值核心。修改 C 接口或编译选项后，使用 Zig 0.14.1 重新生成：
+普通开发、测试和发布不需要 C 编译器：生成的 WASM 已内嵌在 `web/src/cpu/softfloat-wasm.ts`，不会联网获取数值核心。修改 C 接口或编译选项后，使用 Zig 0.14.1 重新生成（在 `web/` 下运行；共用的数值内核 `kernel.c` 在 `shared/softfloat/`，原生版也编译它）：
 
 ```powershell
-$env:ZIG = 'C:\path\to\zig.exe'
+$env:ZIG = 'C:\path\to\zig.exe'   # setup.bat 已设置
 npm run build:softfloat
 npm test
 npm run build
@@ -113,13 +131,15 @@ npm run build
 
 基本四则运算、平方根、舍入和转换由 SoftFloat 完成；x87 状态机及高精度定点超越函数由 TypeScript 实现。暂不保证超越函数与某一代实体 387 的每个末位完全相同，也未完成全部特殊值和未屏蔽异常的真机差分验证。汇编器暂未增加 x87 助记符，可运行外部编译的 EXE/COM 或用 `DB` 写机器码。
 
-`tools/softfloat/reference.c` 可用支持 x86 内联汇编的 GCC/Clang 编译为本机测试程序，再运行 `node tools/check-x87.ts <reference.exe>` 做真机差分。该检查不是普通测试的前提；若主机安全策略禁止执行，不绕过限制。本次验证环境的应用程序控制策略阻止了该程序，因此不能将差分检查记为通过。
+`shared/softfloat/reference.c` 可用支持 x86 内联汇编的 GCC/Clang 编译为本机测试程序，再在 `web/` 下运行 `node tools/check-x87.ts <reference.exe>` 做真机差分。该检查不是普通测试的前提；若主机安全策略禁止执行，不绕过限制。本次验证环境的应用程序控制策略阻止了该程序，因此不能将差分检查记为通过。
 
 ## 开发计划
 
 下一步要做的功能、工作约定和验证方法见 [docs/ROADMAP.md](docs/ROADMAP.md)。功能的完整列表见 [docs/REFERENCE.md](docs/REFERENCE.md)，增加或修改功能时要同步更新它。
 
 ## 结构
+
+网页版（`web/` 下）：
 
 ```
 src/cpu/cpu.ts          8086 CPU（按指令解释执行）

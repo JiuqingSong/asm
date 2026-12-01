@@ -1,4 +1,4 @@
-// Native x87 differential check. Compile tools/softfloat/reference.c with an x86 GCC/Clang first.
+// Native x87 differential check. Compile shared/softfloat/reference.c with an x86 GCC/Clang first.
 // node tools/check-x87.ts <reference.exe>
 import { spawnSync } from 'node:child_process';
 import { X87, type FpuContext } from '../src/cpu/x87.ts';

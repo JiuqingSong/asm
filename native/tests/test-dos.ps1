@@ -5,7 +5,7 @@ param(
     [ValidateSet('31.5', '126', '504')][string]$HardDiskMiB = '31.5'
 )
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'build\asm86-native.exe'
+$exe = Join-Path $PSScriptRoot '..\build\asm86-native.exe'
 $media = @(Get-ChildItem -LiteralPath $MediaDirectory -Filter '*.img' -File | Sort-Object Name)
 if ($media.Count -ne 3) { throw 'Expected exactly three DOS 6.22 installation .img files, sorted in disk order' }
 if (Test-Path -LiteralPath $HardDisk) { throw 'The target hard disk must not already exist; it is never overwritten' }

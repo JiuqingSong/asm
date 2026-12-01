@@ -60,28 +60,30 @@
 
 ### 代码结构
 
+网页版在 `web/` 下（下面的路径和命令都相对 `web/`）；原生版在 `native/`；两版共用的 SoftFloat 在 `shared/softfloat/`，真机测试集放在 `shared/test-data/`（不在仓库里）。
+
 ```
 src/cpu/cpu.ts          CPU（改动后必须跑 npm run test:cpu）
-src/cpu/x87.ts          可选 x87；x87-math.ts 超越函数；softfloat.ts + softfloat-wasm.ts 内嵌 SoftFloat 3e（vendor/softfloat，npm run build:softfloat 重新生成）
+src/cpu/x87.ts          可选 x87；x87-math.ts 超越函数；softfloat.ts + softfloat-wasm.ts 内嵌 SoftFloat 3e（../shared/softfloat，npm run build:softfloat 重新生成）
 src/asm/                汇编器：lexer、assembler（伪指令、宏、多遍扫描、段布局）、encoder（指令编码）
 src/machine/            devices（8259/8253/键盘）、uart（8250、串口线）、bios（BIOS/DOS 陷阱）、machine（装载、执行、调试、历史记录、虚拟时钟）、dual（双机调度）、config（启动配置）、snapshot（完整快照）、sound（SB16）、ide/atapi/fdc（磁盘控制器）
 src/ui/                 main（会话、运行控制）、startup（启动入口和设备选择）、drives（虚拟磁盘页）、editor（Monaco）、panels、screen、speaker、pcm（声卡输出）、examples、help
-.github/workflows/      GitHub Pages 的发布流程
+../.github/workflows/   GitHub Pages 的发布流程
 tools/                  测试和检查脚本（见下）
 ```
 
 ### 验证
 
-每次改动后至少跑前两项；改了哪部分就加跑对应的检查：
+在 `web/` 下运行。每次改动后至少跑前两项；改了哪部分就加跑对应的检查：
 
 | 命令 | 什么时候跑 |
 |---|---|
 | `npx tsc --noEmit -p .` | 每次 |
 | `npm test` | 每次（246 个测试） |
-| `npm run test:cpu` | 改了 `src/cpu/`（需要 `test-data/8088/`，约 730MB，不在仓库里） |
-| `node tools/ml-compare.ts tests/ml/*.asm ../send.asm ../receive.asm` | 改了汇编器（需要 ML.EXE：默认 `../bin/ML.EXE`，或用 `ML_EXE` 指定） |
+| `npm run test:cpu` | 改了 `src/cpu/`（需要 `../shared/test-data/8088/`，约 730MB，不在仓库里） |
+| `node tools/ml-compare.ts tests/ml/*.asm ../../send.asm ../../receive.asm` | 改了汇编器（需要 ML.EXE：默认 `../../bin/ML.EXE`，或用 `ML_EXE` 指定） |
 | `node tools/ui-check.mjs <截图目录>` | 改了界面（需要 `npm run dev -- --port 5317`，用本机 Chrome） |
-| `node tools/ui-dual.mjs <截图目录> ../send.asm ../receive.asm` | 改了双机或串口 |
+| `node tools/ui-dual.mjs <截图目录> ../../send.asm ../../receive.asm` | 改了双机或串口 |
 | `node tools/ui-realtime.mjs [网址]` | 改了运行速度或定时器 |
 | `node tools/ui-debug.mjs <截图目录> [EXE]` | 改了调试功能（跳出、运行到光标处、反汇编、改寄存器） |
 | `node tools/ui-gfx.mjs <截图目录>` | 改了图形模式 |
@@ -94,7 +96,7 @@ tools/                  测试和检查脚本（见下）
 | `node tools/ui-boot.mjs <截图目录> <A: 映像> [按键…]` | 改了磁盘映像面板：在浏览器里放入软盘、新建硬盘、启动、按键（用户的 DOS 6.22 映像在 D:\DOS，不提交）；`HD=` 上传 C:，`ISO=` 把光盘映像放进 D: |
 | `node tools/mkiso.ts <目录> <输出.iso> [卷标]` | 生成测试用的 ISO9660 光盘映像；配合 `ISO=映像 BOOT=C node tools/boot.ts - <C: 映像> …` 检查光盘变成的 D:（src/machine/iso.ts） |
 | `node tools/trace-fpu.ts <TP 程序.EXE> [参数] [F2 或 3E:EC]` | 借用 Turbo Pascal 程序里的 8087 仿真器，统计一条浮点指令或 Sin/Cos 等函数执行的 8086 指令和循环 |
-| `node tools/disasm-check.ts` | 改了反汇编器（需要 test-data/8088/） |
+| `node tools/disasm-check.ts` | 改了反汇编器（需要 ../shared/test-data/8088/） |
 | `node tools/run-exe.ts <EXE> [命令行] [条数] [截图.png]` | 看一个 DOS 程序用到了哪些中断、端口和没实现的功能；同目录的文件放进虚拟磁盘，图形模式可存截图 |
 | `node tools/ui-bgi.mjs <截图目录> <EXE> [x,y ...]` | 改了平面模式：在浏览器里运行 BGI 图形程序并单击（用户的 D:OLDgraphdmoGRAPHDMO.EXE，不提交） |
 | `URL=http://localhost:5173/ node tools/ui-startup-check.mjs` | 改了启动入口、设备配置、冷/热启动 |

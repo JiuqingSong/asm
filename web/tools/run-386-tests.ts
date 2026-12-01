@@ -1,7 +1,7 @@
 // 用 SingleStepTests/80386 的实模式测试集验证 386 CPU（真机 386EX 录下的结果）。
 // 用法：node tools/run-386-tests.ts [操作码过滤...] [--limit=N] [--verbose]
 //   例：node tools/run-386-tests.ts 66 0FBA.4 --limit=200
-// 测试数据放在 test-data/80386/（*.MOO.gz，见 https://github.com/SingleStepTests/80386 的 v1_ex_real_mode 目录）。
+// 测试数据放在 shared/test-data/80386/（*.MOO.gz，见 https://github.com/SingleStepTests/80386 的 v1_ex_real_mode 目录）。
 import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { CPU, AX, BX, CX, DX, SP, BP, SI, DI, ES, CS, SS, DS, FS, GS } from '../
 import { readMoo, type MooTest } from './moo.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(here, '..', 'test-data', '80386');
+const dataDir = join(here, '..', '..', 'shared', 'test-data', '80386');
 if (!existsSync(dataDir)) { console.error('找不到测试数据：' + dataDir); process.exit(2); }
 
 const args = process.argv.slice(2);

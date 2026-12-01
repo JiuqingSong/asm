@@ -1,7 +1,7 @@
 // Windows 2000 (NT 5.0 build 2195, x86 non-PAE) RAM-dump walker for the native VM's `dump` output.
 // Lists processes, then each thread's state, wait objects and a heuristic user-mode stack
 // (return addresses into loaded modules, symbolized by nearest export).
-// Usage: node tools/nt-walk.mjs ram.bin [process.exe ...]
+// Usage: node native/tools/nt-walk.mjs ram.bin [process.exe ...]
 // Structure offsets are NT 5.0-specific (EPROCESS ImageFileName 0x1fc, KTHREAD State 0x2d, ...).
 import fs from 'fs';
 const [, , dumpPath, ...flags] = process.argv;

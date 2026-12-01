@@ -344,7 +344,7 @@ end start`);
 
 describe('汇编器', () => {
   // 这两个程序不在仓库里（位于仓库的上一级目录），找不到时跳过
-  const serialFiles = ['send.asm', 'receive.asm'].map(f => fileURLToPath(new URL('../../' + f, import.meta.url)));
+  const serialFiles = ['send.asm', 'receive.asm'].map(f => fileURLToPath(new URL('../../../' + f, import.meta.url)));
   it.skipIf(!serialFiles.every(f => existsSync(f)))('能汇编 2003 年的串口传输程序', () => {
     for (const f of serialFiles) {
       const src = readFileSync(f, 'latin1');

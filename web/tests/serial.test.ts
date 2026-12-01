@@ -85,7 +85,7 @@ end start`));
 });
 
 // 2003 年的串口文件传输作业（不在仓库里，位于上一级目录）
-const here = (f: string) => fileURLToPath(new URL('../../' + f, import.meta.url));
+const here = (f: string) => fileURLToPath(new URL('../../../' + f, import.meta.url));
 const haveOriginals = existsSync(here('send.asm')) && existsSync(here('receive.asm'));
 
 describe.skipIf(!haveOriginals)('send.asm + receive.asm 原样运行', () => {

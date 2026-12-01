@@ -69,7 +69,7 @@ GUI 仍以关机状态打开，再选择 **Machine > Boot / restart from C:**。
 
 ## 二、已安装系统自动回归
 
-新增 [test-os.ps1](test-os.ps1) 和测试辅助程序 [test-os-disk.cpp](test-os-disk.cpp)。
+新增 [test-os.ps1](tests/test-os.ps1) 和测试辅助程序 [test-os-disk.cpp](tests/test-os-disk.cpp)。
 
 每个系统使用独立底盘副本及差分盘，执行写入与再次冷启动；
 通过真正读取 FAT 文件内容验证持久化，避免把“键盘输入已经回显”误当成文件写入成功。
@@ -95,7 +95,7 @@ Windows 97、其他 Windows 98 镜像只做了原盘完整性检查，不宣称�
 运行示例：
 
 ```powershell
-.\native\test-os.ps1 `
+.\native\tests\test-os.ps1 `
   -DosImage 'D:\ASM\DOS.img' `
   -Win31Image '.\native\win31-386.img' `
   -Win95Image 'D:\ASM\Windows95.img' `

@@ -1,8 +1,8 @@
 param(
-    [string]$Executable = (Join-Path $PSScriptRoot 'build\asm86-native.exe'),
+    [string]$Executable = (Join-Path $PSScriptRoot '..\build\asm86-native.exe'),
     [string]$DiskChecker,
-    [string]$DosImage = (Join-Path $PSScriptRoot 'dos622.img'),
-    [string]$Win31Image = (Join-Path $PSScriptRoot 'win31-386.img'),
+    [string]$DosImage = (Join-Path $PSScriptRoot '..\dos622.img'),
+    [string]$Win31Image = (Join-Path $PSScriptRoot '..\win31-386.img'),
     [string]$Win95Image,
     [string]$Win98Image,
     [string]$Win98Overlay,

@@ -11,7 +11,7 @@ import { assemble } from '../src/asm/assembler.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // ML.EXE（MASM 6.11）不随仓库提供：用环境变量 ML_EXE 指定，默认找仓库上一级的 bin/ML.EXE
-const ML = process.env.ML_EXE ?? resolve(here, '..', '..', 'bin', 'ML.EXE');
+const ML = process.env.ML_EXE ?? resolve(here, '..', '..', '..', 'bin', 'ML.EXE');
 if (!existsSync(ML)) {
   console.error(`找不到 ML.EXE：${ML}
 请用环境变量 ML_EXE 指定 MASM 6.x 的 ML.EXE 路径。`);
